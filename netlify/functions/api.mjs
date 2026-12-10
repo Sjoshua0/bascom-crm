@@ -917,3 +917,6 @@ export default async (req) => {
     return json({ error: status >= 500 ? `Server error: ${e.message}` : e.message }, status);
   }
 };
+
+// pure rules, exported for the read-only checks in tests/ (not used by the site)
+export const __rules = { activationDue, autoGradEligible, needsGradFollowUp, computeAlerts, censusDue, currentTermOrderS, TERM_CODE_S, semLabelS, inSemester, currentStage, merge3, diffStudent, today, daysBetween };
