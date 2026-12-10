@@ -111,9 +111,17 @@
     const pending = C.ssGet(`bascom.mass.pending.${g}`, null);
     const sample = chosen[0];
     const values = (p) => ({ Email: p.email, FirstName: p.first, LastName: p.last });
+    // how it's sent: "bcc" = one email, everyone in Bcc (the default); "merge" = a separate email per person
+    const mode = C.ssGet("bascom.mass.mode", "bcc") === "merge" ? "merge" : "bcc";
+    const bcc = mode === "bcc";
+    let myTo = ""; try { myTo = localStorage.getItem("bascom.mass.to") || ""; } catch { /* ignore */ }
+    if (!myTo) myTo = C.state.me?.email || "";
+    const BATCH = 450; // Microsoft 365 allows 500 recipients per message; stay under it
+    const batches = []; for (let i = 0; i < chosen.length; i += BATCH) batches.push(chosen.slice(i, i + BATCH));
+    const fields = bcc ? FIELDS.filter(([k]) => k === "Signature") : FIELDS;
 
     v.innerHTML = `
-      <div class="page-head"><div><h1>Emails</h1><div class="muted">Write one message for a whole group. The CRM prepares a mail-merge package so Outlook sends a separate email to each person. Nobody is put in To, CC or BCC together.</div></div></div>
+      <div class="page-head"><div><h1>Emails</h1><div class="muted">Write one message for a whole group and send it from your own Outlook. Recipients always go in <strong>Bcc</strong>, so nobody sees anyone else's address.</div></div></div>
       <div class="tabs"><a href="#/emails/collin">Collin email</a><a href="#/emails/personal">Personal email</a><a href="#/emails/alumni">Alumni personal email</a><a href="#/outreach">Campaigns</a><a href="#/mass-email" class="active">Mass email</a><a href="#/outreach-settings">Outreach settings</a></div>
       <div class="tabs" id="meGroups" style="margin-top:-6px">${Object.entries(GROUPS).map(([k, x]) => `<a href="#/mass-email/${k}" class="${k === g ? "active" : ""}">${esc(x.label)}</a>`).join("")}</div>
       <div class="grid two" style="align-items:start">
@@ -121,11 +129,12 @@
           <h2>Message to ${esc(G.label.toLowerCase())}</h2>
           <label>Subject<input id="meSubject" value="${esc(d.subject)}" placeholder="Subject line (the same for everyone)"></label>
           <label style="margin-top:10px">Message<textarea id="meBody" rows="12">${esc(d.body)}</textarea></label>
-          <p class="inline fine" style="align-items:center;flex-wrap:wrap">Insert: ${FIELDS.map(([k, l]) => `<button class="btn sm" data-ins="${k}" title="${esc(l)}">{${k}}</button>`).join("")}</p>
+          <p class="inline fine" style="align-items:center;flex-wrap:wrap">Insert: ${fields.map(([k, l]) => `<button class="btn sm" data-ins="${k}" title="${esc(l)}">{${k}}</button>`).join("")}</p>
           <div id="meWarn"></div>
           ${/\{Signature\}/.test(d.body) && !C.outreach.settings().signature ? `<p class="err fine">No signature is saved yet: add it on <a href="#/outreach-settings">Outreach settings</a>, or remove {Signature}.</p>` : ""}
           <p class="fine muted">Your draft is kept in this browser until you clear it. <a href="javascript:void 0" id="meClear">Clear draft</a></p>
-          ${sample ? `<h3 style="margin-top:14px">Preview for ${esc(sample.name)}</h3>
+          ${bcc ? `<p class="fine">Everyone gets the same email, so it can't include names or anything about one person (FERPA). To greet each person by name, choose <em>A separate email to each person</em>.</p>` : ""}
+          ${sample ? `<h3 style="margin-top:14px">${bcc ? "Preview" : `Preview for ${esc(sample.name)}`}</h3>
             <div class="me-preview" id="mePreview"></div>` : ""}
         </div>
         <div class="panel" id="meWho">
@@ -135,7 +144,7 @@
               <select id="meConc" style="width:auto"><option value="">All concentrations</option>${concs.map((c) => `<option ${f.conc === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>` : ""}
             ${g === "alumni" ? `<select id="meGrad" style="width:auto"><option value="">All graduation semesters</option>${gradTerms.map((t) => `<option ${f.gradTerm === t ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>` : ""}
           </div>
-          <p class="fine">Each ${esc(G.noun)} gets their own email at ${esc(G.where)}.</p>
+          <p class="fine">Uses ${esc(G.where)}.</p>
           <p><strong id="meCount">${chosen.length} of ${eligible.length}</strong> ${esc(G.noun)}${eligible.length === 1 ? "" : "s"} selected
             ${eligible.length ? `<span class="fine"> · <a href="javascript:void 0" id="meAll">select all</a> · <a href="javascript:void 0" id="meNone">select none</a></span>` : ""}</p>
           <div class="table-wrap" style="max-height:340px;overflow:auto"><table class="small-table" id="meList"><tbody>
@@ -143,10 +152,27 @@
           </tbody></table></div>
           ${left.length ? `<details style="margin-top:10px"><summary class="fine">${left.length} left out (and why)</summary><ul class="fine" id="meLeft">${left.map((p) => `<li><a href="${p.link}">${esc(p.name)}</a>: ${esc(p.out)}</li>`).join("")}</ul></details>` : ""}
           <hr style="margin:14px 0">
+          <h3 style="margin-top:0">How to send</h3>
+          <label class="fine" style="display:flex;gap:8px;align-items:flex-start;font-weight:400"><input type="radio" name="meMode" value="bcc" style="width:auto;margin-top:3px;flex:none" ${bcc ? "checked" : ""}> <span><strong>One email, everyone in Bcc</strong> (recommended). Your own address goes in To.</span></label>
+          <label class="fine" style="display:flex;gap:8px;align-items:flex-start;font-weight:400;margin-top:4px"><input type="radio" name="meMode" value="merge" style="width:auto;margin-top:3px;flex:none" ${bcc ? "" : "checked"}> <span><strong>A separate email to each person</strong> (Word mail merge). Lets you use {FirstName} and {LastName}.</span></label>
+          <p class="fine" id="meNeedSubj" style="margin-top:10px"></p>
+          ${bcc ? `<div id="meBcc">
+            <label class="fine">To (your own address)<input id="meTo" value="${esc(myTo)}" placeholder="you@collin.edu"></label>
+            <ol class="fine" style="padding-left:18px;margin:10px 0">
+              <li><a id="meOpen" href="#" target="_blank" rel="noopener">Open a new email</a> with To, subject and message filled in (or use the Copy buttons below).</li>
+              <li>In Outlook, show the <strong>Bcc</strong> line (Options → Bcc) and paste the addresses there, never in To or CC.</li>
+              <li>Check it, then send.${batches.length > 1 ? ` There are ${batches.length} batches: send one email per batch (Outlook allows up to 500 recipients per email).` : ""}</li>
+            </ol>
+            <p class="inline" style="flex-wrap:wrap"><button class="btn sm" id="meCopySubj">Copy subject</button><button class="btn sm" id="meCopyBody">Copy message</button></p>
+            ${batches.map((b, i) => `<div class="me-batch" data-batch="${i}" style="margin-top:10px">
+              <div class="inline" style="align-items:center;justify-content:space-between"><strong class="fine">Bcc${batches.length > 1 ? ` batch ${i + 1} of ${batches.length}` : ""}: ${b.length} address${b.length === 1 ? "" : "es"}</strong><button class="btn primary sm" data-copybcc="${i}">Copy Bcc addresses</button></div>
+              <textarea rows="3" readonly style="font-size:12.5px;margin-top:6px">${esc(b.map((p) => p.email).join("; "))}</textarea></div>`).join("") || `<p class="muted fine">Select at least one ${esc(G.noun)}.</p>`}
+            <p class="fine muted" style="margin-top:8px">If a Copy button doesn't work, click in the box, press Ctrl+A, then Ctrl+C.</p>
+          </div>` : `
           <label class="fine" style="display:flex;gap:8px;align-items:flex-start;font-weight:400"><input type="checkbox" id="meDrafts" style="width:auto;margin-top:3px;flex:none"> Include a .eml draft for each person (opens as a ready-to-send draft in classic Outlook)</label>
           <p class="inline"><button class="btn primary" id="meZip">Download mail-merge package (.zip)</button></p>
-          <p class="fine"><span id="meNeedSubj"></span>Data (.xlsx) + email (.docx) + how-to. Send it from your own Outlook with Word's mail merge.</p>
-          <div id="mePending">${pending && G.log ? `<div class="oc-pending"><p><strong>Downloaded ${esc(C.fmtDate(pending.downloaded))} for ${pending.cwids.length} ${esc(G.noun)}${pending.cwids.length === 1 ? "" : "s"}.</strong> After you send it from Outlook, mark it sent so it's logged on each record.</p>
+          <p class="fine">Data (.xlsx) + email (.docx) + how-to. Send it from your own Outlook with Word's mail merge.</p>`}
+          <div id="mePending">${pending && G.log ? `<div class="oc-pending"><p><strong>${pending.how === "bcc" ? "Copied addresses" : "Downloaded"} ${esc(C.fmtDate(pending.downloaded))} for ${pending.cwids.length} ${esc(G.noun)}${pending.cwids.length === 1 ? "" : "s"}.</strong> After you send it from Outlook, mark it sent so it's logged on each record.</p>
             <p class="inline" style="align-items:center"><label class="inline fine" style="align-items:center">Date sent<input type="date" id="meSentDate" value="${esc(C.today())}" max="${esc(C.today())}" style="width:auto"></label>
             <button class="btn primary sm" id="meMarkSent">Mark ${pending.cwids.length} as sent</button><button class="btn sm" id="meDiscard">I didn't send it</button></p></div>` : ""}</div>
         </div>
@@ -157,10 +183,18 @@
     // typing updates the preview, the field check and the download button in place
     const refresh = () => {
       const subj = $("#meSubject").value, body = $("#meBody").value, unk = unknownFields(subj + body);
-      $("#meWarn").innerHTML = unk.length ? `<p class="err fine">Unknown field${unk.length === 1 ? "" : "s"}: ${unk.map((x) => `{${esc(x)}}`).join(", ")}. Use only the fields above.</p>` : "";
-      if (sample) $("#mePreview").innerHTML = `<div class="fine"><strong>To:</strong> ${esc(sample.email)}<br><strong>Subject:</strong> ${esc(subj || "(no subject)")}</div><pre style="white-space:pre-wrap;font:inherit;margin:8px 0 0">${esc(C.campaigns.render(body, values(sample)))}</pre>`;
-      $("#meZip").disabled = !(chosen.length && subj.trim() && body.trim() && !unk.length);
-      $("#meNeedSubj").textContent = subj.trim() ? "" : "Add a subject to download. ";
+      const named = bcc ? [...new Set([...(subj + body).matchAll(/\{(FirstName|LastName)\}/g)].map((m) => m[1]))] : [];
+      $("#meWarn").innerHTML = (unk.length ? `<p class="err fine">Unknown field${unk.length === 1 ? "" : "s"}: ${unk.map((x) => `{${esc(x)}}`).join(", ")}. Use only the fields above.</p>` : "")
+        + (named.length ? `<p class="err fine">${named.map((x) => `{${x}}`).join(" and ")} can't be used when everyone is in Bcc (they'd all get the same email). Remove ${named.length === 1 ? "it" : "them"}, or choose <em>A separate email to each person</em>.</p>` : "");
+      const ok = chosen.length && subj.trim() && body.trim() && !unk.length && !named.length;
+      if (sample) $("#mePreview").innerHTML = bcc
+        ? `<div class="fine"><strong>To:</strong> ${esc($("#meTo")?.value || "(your address)")}<br><strong>Bcc:</strong> ${chosen.length} ${esc(G.noun)}${chosen.length === 1 ? "" : "s"} (hidden from each other)<br><strong>Subject:</strong> ${esc(subj || "(no subject)")}</div><pre style="white-space:pre-wrap;font:inherit;margin:8px 0 0">${esc(C.campaigns.render(body, {}))}</pre>`
+        : `<div class="fine"><strong>To:</strong> ${esc(sample.email)}<br><strong>Subject:</strong> ${esc(subj || "(no subject)")}</div><pre style="white-space:pre-wrap;font:inherit;margin:8px 0 0">${esc(C.campaigns.render(body, values(sample)))}</pre>`;
+      if ($("#meZip")) $("#meZip").disabled = !ok;
+      $$("[data-copybcc], #meCopySubj, #meCopyBody", v).forEach((b) => (b.disabled = !ok));
+      const open = $("#meOpen");
+      if (open) { open.href = ok ? `mailto:${encodeURIComponent($("#meTo").value.trim())}?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(C.campaigns.render(body, {}))}` : "#"; open.classList.toggle("disabled", !ok); }
+      $("#meNeedSubj").textContent = !subj.trim() ? "Add a subject first. " : !body.trim() ? "Write a message first. " : "";
     };
     ["#meSubject", "#meBody"].forEach((sel) => $(sel).addEventListener("input", () => { saveDraft(); refresh(); }));
     $$("[data-ins]", v).forEach((b) => b.addEventListener("click", () => {
@@ -175,8 +209,27 @@
     $("#meAll")?.addEventListener("click", () => { C.ssSet(offKey, []); rer(); });
     $("#meNone")?.addEventListener("click", () => { C.ssSet(offKey, eligible.map((p) => p.key)); rer(); });
 
+    $$("[name=meMode]", v).forEach((r) => r.addEventListener("change", () => { C.ssSet("bascom.mass.mode", r.value); rer(); }));
+    $("#meTo")?.addEventListener("input", (e) => { try { localStorage.setItem("bascom.mass.to", e.target.value.trim()); } catch { /* ignore */ } refresh(); });
+    $("#meOpen")?.addEventListener("click", (e) => { if ($("#meOpen").getAttribute("href") === "#") e.preventDefault(); });
+    const copy = async (text, el) => { try { await navigator.clipboard.writeText(text); return true; } catch { if (el) { el.focus(); el.select(); } return document.execCommand && document.execCommand("copy"); } };
+    $("#meCopySubj")?.addEventListener("click", async () => { if (await copy($("#meSubject").value)) C.toast("Subject copied"); });
+    $("#meCopyBody")?.addEventListener("click", async () => { if (await copy(C.campaigns.render($("#meBody").value, {}))) C.toast("Message copied"); });
+    $$("[data-copybcc]", v).forEach((b) => b.addEventListener("click", async () => {
+      const i = Number(b.dataset.copybcc), list = batches[i], box = b.closest(".me-batch").querySelector("textarea");
+      if (!(await copy(list.map((p) => p.email).join("; "), box))) return C.toast("Couldn't copy: select the addresses in the box and press Ctrl+C.", true);
+      C.toast(`${list.length} address${list.length === 1 ? "" : "es"} copied: paste them in Bcc`);
+      const d = getDraft(g);
+      C.logExport(`Mass email (Bcc): ${G.label}${batches.length > 1 ? ` batch ${i + 1} of ${batches.length}` : ""} (${list.length}), subject "${d.subject.slice(0, 80)}"`);
+      if (G.log) {
+        const prev = C.ssGet(`bascom.mass.pending.${g}`, null), cw = list.map((p) => p.cwid);
+        const same = prev && prev.how === "bcc" && prev.name === d.subject.slice(0, 80);
+        C.ssSet(`bascom.mass.pending.${g}`, { how: "bcc", downloaded: C.today(), name: d.subject.slice(0, 80), cwids: [...new Set([...(same ? prev.cwids : []), ...cw])] });
+        const box2 = $("#mePending"); if (box2 && !$("#meMarkSent")) rer();
+      }
+    }));
     refresh();
-    $("#meZip").addEventListener("click", async () => {
+    $("#meZip")?.addEventListener("click", async () => {
       const d = getDraft(g);
       const rows = chosen.map((p) => ({ p, values: values(p) }));
       const leftNotes = [...left.map((p) => `${p.name}: ${p.out}`), ...eligible.filter((p) => off.has(p.key)).map((p) => `${p.name}: not selected`)];

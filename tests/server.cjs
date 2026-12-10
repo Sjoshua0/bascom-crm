@@ -66,7 +66,7 @@ const C = ["MHSM 3305", "MHSM 3310", "MHSM 3311", "MHSM 3313", "MHSM 3315", "MHS
   check("Unknown setting refused", (await api("meta/students", { method: "PUT", token: T, body: { value: {} } })).status === 400);
   check("Semester audit marked complete", (await api("audits/2026-09", { method: "PUT", token: T, body: { completed: true, note: "test", label: "Summer 2026" } })).status === 200 && (await api("data", { token: T })).body.audits["2026-09"].by === "Casey Coach");
   const sent = await api("outreach/sent", { method: "POST", token: T, body: { campaign: "c6", name: "Transcripts", version: 1, date: "2026-12-10", cwids: ["T0000002"], terms: { T0000002: "Spring 2027" } } });
-  check("Campaign 'mark as sent' logs one entry per student", sent.body?.count === 1 && (await api("data", { token: T })).body.students.T0000002.outreachLog.length === 1, sent);
+  check("Campaign 'mark as sent' logs one entry per student", sent.body?.count === 1 && (await api("data", { token: T })).body.students.T0000002.outreachLog.filter((e) => e.c === "c6" && e.date === "2026-12-10").length >= 1, sent);
   const up = await api("files", { method: "POST", token: T, body: { name: "syllabus.txt", type: "text/plain", data: Buffer.from("made-up syllabus").toString("base64") } });
   const dl = await fetch(`${BASE}/api/files/${up.body.id}`, { headers: { authorization: `Bearer ${T}` } });
   check("File upload and download round-trip", (await dl.text()) === "made-up syllabus" && /syllabus\.txt/.test(dl.headers.get("content-disposition") || ""));

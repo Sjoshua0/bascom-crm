@@ -35,7 +35,7 @@
       .filter((s) => !f.conc || s.concentration === f.conc).flatMap((s) => TABS[key].pick(s).map((e) => e.toLowerCase()))).size;
 
     v.innerHTML = `
-      <div class="page-head"><div><h1>Emails</h1><div class="muted">Copy email addresses to paste into Outlook (To, Cc or Bcc). Graduates appear only on the Alumni tab.</div></div></div>
+      <div class="page-head"><div><h1>Emails</h1><div class="muted">Copy email addresses to paste into the <strong>Bcc</strong> line in Outlook (never To or Cc, so nobody sees anyone else\'s address). Graduates appear only on the Alumni tab.</div></div></div>
       <div class="tabs">
         <a href="#/emails/collin" class="${tab === "collin" ? "active" : ""}">Collin email (${count("collin")})</a>
         <a href="#/emails/personal" class="${tab === "personal" ? "active" : ""}">Personal email (${count("personal")})</a>

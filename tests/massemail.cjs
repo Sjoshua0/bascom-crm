@@ -44,6 +44,29 @@ const unzip = (file) => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mas
   check("Current students: only Collin addresses listed", listed.length >= 3 && listed.every((t) => /@collin\.edu/.test(t)) && !listed.some((t) => /example\.com/.test(t)), listed);
   check("Opted-out student left out with the reason", /Placeholder.*Opted out/.test(leftText), leftText);
   check("Graduates aren't in current students", !listed.some((t) => /Dummy|Indigo/.test(t)));
+  // ---- default: one email, everyone in Bcc ----
+  check("Bcc is the default way to send", await page.isChecked('[name=meMode][value=bcc]') && !(await page.$("#meZip")));
+  check("Copy buttons disabled until there's a subject", await page.isDisabled("[data-copybcc]"));
+  await page.fill("#meSubject", "Advising week (Bcc test)");
+  await page.fill("#meBody", "Hello {FirstName},\n\nMade-up announcement.\n\n{Signature}");
+  check("Names can't be used with Bcc", /can't be used when everyone is in Bcc/.test(await page.textContent("#meWarn")) && await page.isDisabled("[data-copybcc]"));
+  await page.fill("#meBody", "Hello BASCOM students,\n\nMade-up announcement.");
+  const bccBox = await page.inputValue(".me-batch textarea");
+  const bccList = bccBox.split("; ");
+  check("Bcc box: the selected students' Collin addresses, separated by ;", bccList.length === listed.length && bccList.every((e) => /^[^;\s]+@collin\.edu$/.test(e)), bccBox);
+  check("Preview shows To = your address and the Bcc count", /To:\s*coach@example\.edu/.test(await page.textContent("#mePreview")) && /Bcc:\s*\d+ students/.test(await page.textContent("#mePreview")));
+  const href = await page.getAttribute("#meOpen", "href");
+  check("Open-email link puts only your address in To (no Bcc list in it)", href.startsWith("mailto:coach%40example.edu?subject=Advising%20week") && !/collin\.edu/.test(decodeURIComponent(href)), href);
+  await ctx.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.click("[data-copybcc]"); await page.waitForTimeout(500);
+  check("Copy Bcc puts the addresses on the clipboard", (await page.evaluate(() => navigator.clipboard.readText())) === bccBox);
+  await page.waitForSelector("#meMarkSent");
+  await page.click("#meMarkSent"); await page.waitForTimeout(1500);
+  const afterBcc = await api("data", { token: T });
+  check("Bcc send marked sent on each student's record", Object.values(afterBcc.students).filter((s) => (s.outreachLog || []).some((e) => e.c === "mass" && e.name === "Advising week (Bcc test)")).length === bccList.length);
+  // ---- separate email to each person (mail merge) ----
+  await page.check('[name=meMode][value=merge]'); await page.waitForTimeout(500);
+  await page.fill("#meSubject", "");
   check("Download disabled until there's a subject", await page.isDisabled("#meZip"));
   await page.fill("#meSubject", "Spring registration reminder");
   await page.fill("#meBody", "Hello {FirstName},\n\nRegistration opens soon (made-up test message).\n\n{Signature}");
@@ -88,6 +111,7 @@ const unzip = (file) => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mas
   await page.goto(`${BASE}/#/mass-email/instructors`); await page.waitForTimeout(700);
   const inst = await page.$$eval("#meList [data-pick]", (els) => els.map((e) => e.closest("tr").textContent));
   check("Instructors listed with their first email; no-email one left out", inst.length === 2 && inst.some((t) => /Robin Teacher.*robin\.teacher@example\.edu/.test(t)) && /Sam Noemail: No email on file/.test(await page.textContent("#meLeft")), inst);
+  await page.check('[name=meMode][value=merge]'); await page.waitForTimeout(400);
   await page.fill("#meSubject", "Faculty meeting"); await page.fill("#meBody", "Dear {FirstName} {LastName},\n\nMade-up test.");
   check("Instructor preview uses first and last name", /Dear (Pat Instructor|Robin Teacher),/.test(await page.textContent("#mePreview")));
   const [dl2] = await Promise.all([page.waitForEvent("download"), page.click("#meZip")]);
