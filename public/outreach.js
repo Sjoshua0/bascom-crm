@@ -23,6 +23,20 @@
       : { label, summer: false, f1Start: cal[s.first] || "", f1End: t.f1End || "", f2Start: cal[s.second] || "", f2End: t.f2End || "", regOpen: t.regOpen || "", regLast: t.regLast || "", regLast2: t.regLast2 || "", gradAppDeadline: t.gradAppDeadline || "", gradesPosted: t.gradesPosted || "",
         start: cal[s.first] || "", end: t.f2End || "" };
   }
+  // a plain-text "key dates" block for one semester, ready to paste into an email (only dates that are filled in)
+  const fmtLong = (d) => new Date(d + "T12:00:00").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+  const span = (a, b) => (a && b ? `${fmtLong(a)} to ${fmtLong(b)}` : a ? `starts ${fmtLong(a)}` : b ? `ends ${fmtLong(b)}` : "");
+  function termText(label, t = termInfo(label)) {
+    const rows = (t.summer || label.startsWith("Summer"))
+      ? [["Summer session", span(t.start, t.end)], ["Registration opens", t.regOpen && fmtLong(t.regOpen)], ["Last day to register", t.regLast && fmtLong(t.regLast)]]
+      : [["1st 8-week session", span(t.f1Start, t.f1End)], ["2nd 8-week session", span(t.f2Start, t.f2End)], ["Registration opens", t.regOpen && fmtLong(t.regOpen)],
+        ["Last day to register (1st 8-week and 16-week)", t.regLast && fmtLong(t.regLast)], ["Last day to register (2nd 8-week)", t.regLast2 && fmtLong(t.regLast2)]];
+    rows.push(["Graduation application deadline", t.gradAppDeadline && fmtLong(t.gradAppDeadline)], ["Final grades posted", t.gradesPosted && fmtLong(t.gradesPosted)]);
+    const lines = rows.filter(([, x]) => x).map(([k, x]) => `• ${k}: ${x}`);
+    return lines.length ? `${label} key dates\n${lines.join("\n")}` : "";
+  }
+  // semesters with any dates saved, newest last (for Mass email → Insert term dates)
+  const knownSems = () => [...new Set([...upcomingSems(4), ...Object.keys(settings().terms)])].filter((s) => /^(Spring|Summer|Fall) \d{4}$/.test(s) && termText(s)).sort((a, b) => semOrder(a) - semOrder(b));
   const fmtShort = (d) => { if (!d) return ""; const x = new Date(d + "T12:00:00"); return `${x.getMonth() + 1}/${x.getDate()}`; };
   const daysTo = (a, b) => Math.round((new Date(b + "T12:00:00") - new Date(a + "T12:00:00")) / 86400000);
 
@@ -59,7 +73,7 @@
     return out.filter((x, i, a) => !(x.state === "setup" && a.some((y) => y.id === x.id && y.state !== "setup")));
   }
 
-  C.outreach = { settings, termInfo, calendar, CAMPAIGNS, upcomingSems, curSem, nextSem, sessionsOf, semOrder, fmtShort };
+  C.outreach = { settings, termInfo, termText, knownSems, calendar, CAMPAIGNS, upcomingSems, curSem, nextSem, sessionsOf, semOrder, fmtShort };
 
   // ---------- dashboard panel ----------
   C.outreach.dashboardHtml = () => {
@@ -75,18 +89,30 @@
   C.routes["outreach-settings"] = (v) => {
     const canEdit = C.isAdmin(), dis = canEdit ? "" : "disabled", o = settings(), sems = upcomingSems(4);
     const d = (label, key, val, hint = "") => `<label class="fine">${esc(label)}<input type="date" data-t="${key}" value="${esc(val || "")}" ${dis}>${hint ? `<span class="fine muted">${esc(hint)}</span>` : ""}</label>`;
+    const KEYS = ["start", "end", "f1Start", "f1End", "f2Start", "f2End", "regOpen", "regLast", "regLast2", "gradAppDeadline", "gradesPosted"];
+    const edited = {}; // semester label → dates typed in but not saved yet (kept when you switch a card to another year)
+    const readCard = (box) => { const t = { summer: box.dataset.sem.startsWith("Summer") }; for (const k of KEYS) { const el = box.querySelector(`[data-t="${k}"]`); if (el) t[k] = el.value; } return t; };
+    const thisYear = Number(curSem().split(" ")[1]);
+    const gridHtml = (sem) => { const t = edited[sem] || termInfo(sem); return `
+          ${t.summer ? `${d("Summer session starts", "start", t.start)}${d("Summer session ends", "end", t.end)}`
+            : `${d("1st 8-week starts", "f1Start", t.f1Start)}${d("1st 8-week ends", "f1End", t.f1End)}${d("2nd 8-week starts", "f2Start", t.f2Start)}${d("2nd 8-week ends", "f2End", t.f2End)}`}
+          ${d("Registration opens", "regOpen", t.regOpen)}${d(t.summer ? "Last day to register" : "Last day to register (1st 8-week / 16-week)", "regLast", t.regLast)}
+          ${t.summer ? "" : d("Last day to register (2nd 8-week)", "regLast2", t.regLast2)}${d("Graduation application deadline", "gradAppDeadline", t.gradAppDeadline)}${d("Final grades posted", "gradesPosted", t.gradesPosted, "The semester audit opens the next day")}`; };
+    const cardHtml = (sem) => { const [season, year] = sem.split(" "), y = Number(year), years = []; for (let i = Math.min(thisYear - 1, y); i <= Math.max(thisYear + 4, y); i++) years.push(i);
+      return `<div class="os-term" data-sem="${esc(sem)}"><div class="os-term-head"><h3>${esc(season)} <select data-year aria-label="${esc(season)} year">${years.map((n) => `<option ${n === y ? "selected" : ""}>${n}</option>`).join("")}</select></h3>
+        <button class="btn sm" data-copyterm title="Copy these dates as text to paste into an email">Copy dates</button></div><div class="os-grid">${gridHtml(sem)}</div></div>`; };
     v.innerHTML = `
       <div class="page-head"><div><h1>Emails</h1><div class="muted">Dates, links and signature used by the outreach campaigns. The CRM prepares mail-merge files; you send from your own Outlook.</div></div></div>
       <div class="tabs"><a href="#/emails/collin">Collin email</a><a href="#/emails/personal">Personal email</a><a href="#/emails/alumni">Alumni personal email</a><a href="#/emails/instructors">Instructors</a><a href="#/outreach">Campaigns</a><a href="#/mass-email">Mass email</a><a href="#/outreach-settings" class="active">Outreach settings</a></div>
       ${canEdit ? "" : `<p class="fine">Only administrators can change these settings.</p>`}
       <div class="panel"><h2>Term setup</h2>
-        <p class="fine">Session start dates are shared with Planning → Rotation &amp; rules → Term calendar (early alerts use them too).</p>
-        <div class="os-terms">${sems.map((sem) => { const t = termInfo(sem); return `<div class="os-term" data-sem="${esc(sem)}"><h3>${esc(sem)}</h3><div class="os-grid">
-          ${t.summer ? `${d("Summer session starts", "start", t.start)}${d("Summer session ends", "end", t.end)}`
-            : `${d("1st 8-week starts", "f1Start", t.f1Start)}${d("1st 8-week ends", "f1End", t.f1End)}${d("2nd 8-week starts", "f2Start", t.f2Start)}${d("2nd 8-week ends", "f2End", t.f2End)}`}
-          ${d("Registration opens", "regOpen", t.regOpen)}${d(t.summer ? "Last day to register" : "Last day to register (1st 8-week / 16-week)", "regLast", t.regLast)}
-          ${t.summer ? "" : d("Last day to register (2nd 8-week)", "regLast2", t.regLast2)}${d("Graduation application deadline", "gradAppDeadline", t.gradAppDeadline)}${d("Final grades posted", "gradesPosted", t.gradesPosted, "The semester audit opens the next day")}
-        </div></div>`; }).join("")}</div>
+        <p class="fine">Session start dates are shared with Planning → Rotation &amp; rules → Term calendar (early alerts use them too). Change a card's year to fill in dates ahead of time or look back at a past semester.</p>
+        <div class="os-terms">${sems.map(cardHtml).join("")}</div>
+        <div class="os-copy">
+          <div class="inline" style="align-items:center;justify-content:space-between;flex-wrap:wrap"><strong class="fine">Email template: key dates for the semesters shown above</strong><button class="btn sm primary" id="osCopyAll">Copy all</button></div>
+          <textarea id="osTermText" rows="8" readonly style="font-size:12.5px;margin-top:6px"></textarea>
+          <p class="fine muted">Paste into any email, or use <em>Insert term dates</em> on <a href="#/mass-email">Mass email</a>. Unsaved changes show here too, so save before you send.</p>
+        </div>
       </div>
       <div class="panel"><h2>Links</h2><div class="form-grid">
         ${LINKS.map(([k, l]) => `<label>${esc(l)}<input type="url" data-link="${k}" value="${esc(o.links[k] || "")}" placeholder="https://…" ${dis}></label>`).join("")}
@@ -95,11 +121,39 @@
         <label>Added at the end of every campaign email<textarea id="osSig" rows="5" ${dis} placeholder="Your name&#10;Title&#10;Program&#10;Phone · email">${esc(o.signature)}</textarea></label>
       </div>
       ${canEdit ? `<p class="inline"><button class="btn primary" id="osSave">Save outreach settings</button><span class="fine">${o.updatedAt ? `Last saved ${esc(C.fmtDate(o.updatedAt))} by ${esc(o.updatedBy || "")}` : "Not saved yet"}</span></p>` : ""}`;
+    // ---- year dropdowns, copy-as-text ----
+    const copyText = async (text, msg) => {
+      if (!text) return C.toast("No dates filled in yet.", true);
+      try { await navigator.clipboard.writeText(text); C.toast(msg); }
+      catch { const box = $("#osTermText"); box.value = text; box.select(); try { document.execCommand("copy"); C.toast(msg); } catch { C.toast("Press Ctrl+C to copy the selected text.", true); } }
+    };
+    const allText = () => $$(".os-term", v).map((box) => termText(box.dataset.sem, readCard(box))).filter(Boolean).join("\n\n");
+    const updText = () => { $("#osTermText").value = allText(); };
+    const wire = (box) => {
+      box.querySelector("[data-year]").addEventListener("change", (e) => {
+        const old = box.dataset.sem, sem = `${old.split(" ")[0]} ${e.target.value}`;
+        edited[old] = readCard(box);
+        box.dataset.sem = sem; box.querySelector(".os-grid").innerHTML = gridHtml(sem);
+        if (!canEdit) $$("input", box).forEach((x) => { x.disabled = true; });
+        updText();
+      });
+      box.querySelector("[data-copyterm]").addEventListener("click", () => copyText(termText(box.dataset.sem, readCard(box)), `${box.dataset.sem} dates copied`));
+    };
+    $$(".os-term", v).forEach(wire);
+    v.addEventListener("input", (e) => { if (e.target.matches?.("[data-t]")) updText(); });
+    $("#osCopyAll").addEventListener("click", () => copyText(allText(), "Key dates copied"));
+    updText();
     if (!canEdit) return;
     $("#osSave").addEventListener("click", async () => {
       const terms = { ...settings().terms }, cal = { ...(C.state.db.termCalendar || {}) }, links = {};
-      for (const box of $$(".os-term", v)) {
-        const sem = box.dataset.sem, s = sessionsOf(sem), val = (k) => box.querySelector(`[data-t="${k}"]`)?.value || "";
+      const shown = $$(".os-term", v).map((box) => box.dataset.sem);
+      const dup = shown.find((x, i) => shown.indexOf(x) !== i);
+      if (dup) return C.toast(`${dup} is shown twice. Change one of the years first.`, true);
+      // the cards as they are now, plus semesters you edited and then switched away from
+      const work = { ...Object.fromEntries(Object.entries(edited).filter(([k]) => !shown.includes(k))), ...Object.fromEntries($$(".os-term", v).map((box) => [box.dataset.sem, readCard(box)])) };
+      const LABEL = { start: "Summer session starts", end: "Summer session ends", f1Start: "1st 8-week starts", f1End: "1st 8-week ends", f2Start: "2nd 8-week starts", f2End: "2nd 8-week ends", regOpen: "Registration opens", regLast: "Last day to register" };
+      for (const [sem, card] of Object.entries(work)) {
+        const s = sessionsOf(sem), val = (k) => card[k] || "";
         const t = {};
         for (const k of ["f1End", "f2End", "end", "regOpen", "regLast", "regLast2", "gradAppDeadline", "gradesPosted"]) if (val(k)) t[k] = val(k);
         terms[sem] = t;
@@ -107,7 +161,7 @@
         if (s.one) setCal(s.one, "start"); else { setCal(s.first, "f1Start"); setCal(s.second, "f2Start"); }
         // simple sanity checks
         const pairs = s.one ? [["start", "end"], ["regOpen", "regLast"]] : [["f1Start", "f1End"], ["f2Start", "f2End"], ["f1End", "f2Start"], ["regOpen", "regLast"]];
-        for (const [a, b] of pairs) if (val(a) && val(b) && val(a) > val(b)) return C.toast(`${sem}: ${box.querySelector(`[data-t="${a}"]`).parentElement.firstChild.textContent.trim()} is after ${box.querySelector(`[data-t="${b}"]`).parentElement.firstChild.textContent.trim().toLowerCase()}.`, true);
+        for (const [a, b] of pairs) if (val(a) && val(b) && val(a) > val(b)) return C.toast(`${sem}: ${LABEL[a]} is after ${LABEL[b].toLowerCase()}.`, true);
       }
       for (const [k] of LINKS) { const u = v.querySelector(`[data-link="${k}"]`).value.trim(); if (u && !/^https:\/\/\S+$/i.test(u)) return C.toast(`${LINKS.find((x) => x[0] === k)[1]}: links must start with https://`, true); if (u) links[k] = u; }
       const value = { terms, links, signature: $("#osSig").value.replace(/\s+$/, ""), updatedAt: C.today(), updatedBy: C.state.user };

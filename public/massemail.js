@@ -129,7 +129,8 @@
           <h2>Message to ${esc(G.label.toLowerCase())}</h2>
           <label>Subject<input id="meSubject" value="${esc(d.subject)}" placeholder="Subject line (the same for everyone)"></label>
           <label style="margin-top:10px">Message<textarea id="meBody" rows="12">${esc(d.body)}</textarea></label>
-          <p class="inline fine" style="align-items:center;flex-wrap:wrap">Insert: ${fields.map(([k, l]) => `<button class="btn sm" data-ins="${k}" title="${esc(l)}">{${k}}</button>`).join("")}</p>
+          <p class="inline fine" style="align-items:center;flex-wrap:wrap">Insert: ${fields.map(([k, l]) => `<button class="btn sm" data-ins="${k}" title="${esc(l)}">{${k}}</button>`).join("")}
+            ${(() => { const ks = C.outreach.knownSems(); return `<select id="meTerm" style="width:auto" title="Adds the semester's key dates from Outreach settings → Term setup"><option value="">Insert term dates…</option>${ks.map((s) => `<option>${esc(s)}</option>`).join("")}</select>${ks.length ? "" : ` <a href="#/outreach-settings" class="fine">add term dates</a>`}`; })()}</p>
           <div id="meWarn"></div>
           ${/\{Signature\}/.test(d.body) && !C.outreach.settings().signature ? `<p class="err fine">No signature is saved yet: add it on <a href="#/outreach-settings">Outreach settings</a>, or remove {Signature}.</p>` : ""}
           <p class="fine muted">Your draft is kept in this browser until you clear it. <a href="javascript:void 0" id="meClear">Clear draft</a></p>
@@ -201,6 +202,11 @@
       const ta = $("#meBody"), s = ta.selectionStart ?? ta.value.length, e = ta.selectionEnd ?? s, ins = `{${b.dataset.ins}}`;
       ta.value = ta.value.slice(0, s) + ins + ta.value.slice(e); saveDraft(); refresh(); ta.focus(); ta.setSelectionRange(s + ins.length, s + ins.length);
     }));
+    $("#meTerm").addEventListener("change", (e) => {
+      const sem = e.target.value; e.target.value = ""; if (!sem) return;
+      const ta = $("#meBody"), s = ta.selectionStart ?? ta.value.length, en = ta.selectionEnd ?? s, ins = C.outreach.termText(sem) + "\n";
+      ta.value = ta.value.slice(0, s) + ins + ta.value.slice(en); saveDraft(); refresh(); ta.focus(); ta.setSelectionRange(s + ins.length, s + ins.length);
+    });
     $("#meClear").addEventListener("click", () => { if (!confirm("Clear this draft?")) return; try { localStorage.removeItem(draftKey(g)); } catch { /* ignore */ } rer(); });
     $$("[data-st]", v).forEach((cb) => cb.addEventListener("change", () => { C.ssSet(`bascom.mass.filter.${g}`, { ...f, statuses: $$("[data-st]", v).filter((x) => x.checked).map((x) => x.dataset.st) }); rer(); }));
     $("#meConc")?.addEventListener("change", (e) => { C.ssSet(`bascom.mass.filter.${g}`, { ...f, conc: e.target.value }); rer(); });
