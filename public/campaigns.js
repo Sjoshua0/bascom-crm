@@ -423,7 +423,7 @@ If anything looks off, reply to this email or book a time with me: {AdvisingLink
   function studentLogHtml(s) {
     const log = [...(s.outreachLog || [])].sort((a, b) => b.date.localeCompare(a.date) || b.at.localeCompare(a.at));
     return `<div class="panel" id="xOutreach"><h2>Outreach emails</h2>
-      ${log.length ? `<ul class="timeline">${log.map((e) => `<li data-ol="${esc(e.id)}"><div><span class="type">${esc(e.c.toUpperCase())}</span> <strong>${esc(e.name)}</strong> <span class="when">· ${esc(e.term)} · sent ${esc(C.fmtDate(e.date))} · template v${e.v} · ${esc(e.by || "")}</span></div>
+      ${log.length ? `<ul class="timeline">${log.map((e) => `<li data-ol="${esc(e.id)}"><div><span class="type">${esc(e.c === "survey" ? "ALUMNI SURVEY" : e.c.toUpperCase())}</span> <strong>${esc(e.name)}</strong> <span class="when">· ${esc(e.term)} · sent ${esc(C.fmtDate(e.date))} · template v${e.v} · ${esc(e.by || "")}</span></div>
         <label class="fine">Reply or action (optional)<input data-olnote value="${esc(e.note || "")}" placeholder="e.g. Replied: registering for 4302; booked advising"></label>${e.noteBy ? `<span class="fine muted">Note by ${esc(e.noteBy)}, ${esc(C.fmtDate(e.noteAt))}</span>` : ""}</li>`).join("")}</ul>`
         : `<p class="muted">No outreach emails logged yet. They appear here when an export is marked sent on Emails → Campaigns.</p>`}</div>`;
   }

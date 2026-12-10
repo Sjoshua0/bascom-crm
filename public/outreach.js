@@ -38,6 +38,30 @@
   }
   // semesters with any dates saved, newest last (for Mass email → Insert term dates)
   const knownSems = () => [...new Set([...upcomingSems(4), ...Object.keys(settings().terms)])].filter((s) => /^(Spring|Summer|Fall) \d{4}$/.test(s) && termText(s)).sort((a, b) => semOrder(a) - semOrder(b));
+  // ---------- alumni survey: due 6 months after graduation ----------
+  // graduation date = the end of the graduation semester from Term setup (2nd 8-week end, or summer end);
+  // if that isn't filled in: May 31 (Spring), Aug 31 (Summer), Dec 31 (Fall). No graduation term: the day they were marked Graduated.
+  const SURVEY_MONTHS = 6, SURVEY_OLD_MONTHS = 24;
+  const addMonths = (iso, n) => { const [y, m, d] = iso.split("-").map(Number); const x = new Date(Date.UTC(y, m - 1 + n, 1)); const last = new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth() + 1, 0)).getUTCDate(); x.setUTCDate(Math.min(d, last)); return x.toISOString().slice(0, 10); };
+  function gradDate(s) {
+    const m = String(s.gradTerm || "").match(/(Spring|Summer|Fall)\s+(\d{4})/i);
+    if (m) {
+      const label = `${m[1][0].toUpperCase()}${m[1].slice(1).toLowerCase()} ${m[2]}`, t = termInfo(label);
+      const end = t.summer ? t.end : t.f2End;
+      return end || `${m[2]}-${{ Spring: "05-31", Summer: "08-31", Fall: "12-31" }[label.split(" ")[0]]}`;
+    }
+    return s.graduatedAt ? String(s.graduatedAt).slice(0, 10) : "";
+  }
+  const surveySent = (s) => (s.outreachLog || []).filter((e) => e.c === "survey").at(-1) || null;
+  // { due: date the survey is due, state: "sent" | "due" | "old" (due, but graduated more than 2 years ago) | "later" | "unknown" }
+  function surveyStatus(s, today = C.today()) {
+    const g = gradDate(s); if (!g) return { state: "unknown", grad: "" };
+    const due = addMonths(g, SURVEY_MONTHS), sent = surveySent(s);
+    if (sent) return { state: "sent", grad: g, due, sent };
+    if (today < due) return { state: "later", grad: g, due };
+    return { state: today > addMonths(g, SURVEY_OLD_MONTHS) ? "old" : "due", grad: g, due };
+  }
+  const surveyDueCount = () => C.students().filter((s) => s.status === "Graduated" && !s.outreachOptOut && surveyStatus(s).state === "due").length;
   const fmtShort = (d) => { if (!d) return ""; const x = new Date(d + "T12:00:00"); return `${x.getMonth() + 1}/${x.getDate()}`; };
   const daysTo = (a, b) => Math.round((new Date(b + "T12:00:00") - new Date(a + "T12:00:00")) / 86400000);
 
@@ -74,14 +98,16 @@
     return out.filter((x, i, a) => !(x.state === "setup" && a.some((y) => y.id === x.id && y.state !== "setup")));
   }
 
-  C.outreach = { surveyLink: () => linkValOf("alumniSurvey"), settings, termInfo, termText, knownSems, calendar, CAMPAIGNS, upcomingSems, curSem, nextSem, sessionsOf, semOrder, fmtShort };
+  C.outreach = { gradDate, surveyStatus, surveyDueCount, SURVEY_MONTHS, surveyLink: () => linkValOf("alumniSurvey"), settings, termInfo, termText, knownSems, calendar, CAMPAIGNS, upcomingSems, curSem, nextSem, sessionsOf, semOrder, fmtShort };
 
   // ---------- dashboard panel ----------
   C.outreach.dashboardHtml = () => {
     const items = calendar().filter((x) => x.state !== "setup" || C.isAdmin());
+    const nSurvey = surveyDueCount();
+    if (nSurvey) items.push({ id: "survey", name: "Alumni survey", state: "due", href: "#/mass-email/survey", text: `Alumni survey is due for ${nSurvey} graduate${nSurvey === 1 ? "" : "s"} (${SURVEY_MONTHS} months after graduation)` });
     if (!items.length) return "";
     const icon = { due: "📣", soon: "🗓", setup: "⚙" };
-    return `<div class="panel" id="dashOutreach"><h2>Outreach calendar</h2><ul class="alert-list">${items.map((x) => `<li data-c="${x.id}" data-state="${x.state}"><span>${icon[x.state]} ${x.state === "setup" ? `<span class="fine">${esc(x.name)}: ${esc(x.text)}</span>` : esc(x.text)}</span>${x.state === "due" ? `<span class="chip bad">Due</span>` : x.state === "soon" ? `<span class="chip plan">Soon</span>` : ""}</li>`).join("")}</ul>
+    return `<div class="panel" id="dashOutreach"><h2>Outreach calendar</h2><ul class="alert-list">${items.map((x) => `<li data-c="${x.id}" data-state="${x.state}"><span>${icon[x.state]} ${x.state === "setup" ? `<span class="fine">${esc(x.name)}: ${esc(x.text)}</span>` : x.href ? `<a href="${x.href}">${esc(x.text)}</a>` : esc(x.text)}</span>${x.state === "due" ? `<span class="chip bad">Due</span>` : x.state === "soon" ? `<span class="chip plan">Soon</span>` : ""}</li>`).join("")}</ul>
       <p class="fine"><a href="#/outreach-settings">Outreach settings</a></p></div>`;
   };
 

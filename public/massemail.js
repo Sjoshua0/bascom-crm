@@ -13,19 +13,21 @@
   const GROUPS = {
     students: { label: "Current students", noun: "student", where: "their Collin email address", log: true },
     alumni: { label: "Alumni", noun: "graduate", where: "their personal email (Collin email if no personal one is on file)", log: true },
+    survey: { label: "Alumni survey due", noun: "graduate", where: "their personal email (Collin email if no personal one is on file)", log: true, campaign: "survey" },
     instructors: { label: "Instructors", noun: "instructor", where: "the first email on their instructor record", log: false },
   };
   const DEFAULT_DRAFT = {
     students: { subject: "", body: "Hello {FirstName},\n\n\n\n{Signature}" },
     alumni: { subject: "", body: "Hello {FirstName},\n\n\n\n{Signature}" },
     instructors: { subject: "", body: "Hello {FirstName},\n\n\n\n{Signature}" },
+    survey: { subject: "How are you doing? BAS alumni survey", body: "Hello,\n\nCongratulations again on completing the Bachelor of Applied Science in Clinical Operations Management at Collin College! It has been about six months since you graduated, and we would love to hear how you are doing.\n\nPlease take a few minutes to complete our alumni survey:\n{SurveyLink}\n\nYour answers help us improve the program for future students. Thank you!\n\n{Signature}" },
   };
 
   // drafts are kept in this browser only, so a half-written message survives a reload
   const draftKey = (g) => `bascom.mass.draft.${g}`;
   const getDraft = (g) => { try { return { ...DEFAULT_DRAFT[g], ...JSON.parse(localStorage.getItem(draftKey(g)) || "{}") }; } catch { return { ...DEFAULT_DRAFT[g] }; } };
   const setDraft = (g, d) => { try { localStorage.setItem(draftKey(g), JSON.stringify(d)); } catch { /* private window: not kept */ } };
-  const getFilter = (g) => C.ssGet(`bascom.mass.filter.${g}`, g === "students" ? { statuses: ["Active", "Admitted"], conc: "" } : g === "alumni" ? { gradTerm: "" } : {});
+  const getFilter = (g) => C.ssGet(`bascom.mass.filter.${g}`, g === "students" ? { statuses: ["Active", "Admitted"], conc: "" } : g === "alumni" ? { gradTerm: "" } : g === "survey" ? { old: false } : {});
 
   const splitName = (name) => { const p = String(name || "").trim().split(/\s+/); return { first: p[0] || "", last: p.length > 1 ? p.slice(1).join(" ") : "" }; };
 
@@ -37,8 +39,9 @@
         return { key: x.id, first: n.first, last: n.last, name: x.name || "(no name)", email: em[0] || "", note: em.length > 1 ? `${em.length} emails on file; using ${em[0]}` : "", out: em.length ? "" : "No email on file", link: `#/instructors/${encodeURIComponent(x.id)}` };
       }).sort((a, b) => `${a.last} ${a.first}`.localeCompare(`${b.last} ${b.first}`));
     }
-    const list = C.students().filter((s) => (g === "alumni"
-      ? s.status === "Graduated" && (!f.gradTerm || (s.gradTerm || "Not recorded") === f.gradTerm)
+    const surveyOk = (s) => { const st = C.outreach.surveyStatus(s).state; return st === "due" || (f.old && st === "old"); };
+    const list = C.students().filter((s) => (g === "survey" ? s.status === "Graduated" && surveyOk(s)
+      : g === "alumni" ? s.status === "Graduated" && (!f.gradTerm || (s.gradTerm || "Not recorded") === f.gradTerm)
       : (f.statuses || []).includes(s.status) && (!f.conc || s.concentration === f.conc)));
     return list.map((s) => {
       let email = "", note = "", out = "";
@@ -54,6 +57,7 @@
         if (!email) out = "No email on file";
       }
       if (!out && s.outreachOptOut) out = `Opted out of outreach emails (${C.fmtDate(s.outreachOptOut.at)})`;
+      if (g === "survey") { const ss = C.outreach.surveyStatus(s); note = [`Graduated ${s.gradTerm || C.fmtDate(ss.grad)}; survey due ${C.fmtDate(ss.due)}`, note].filter(Boolean).join(". "); }
       return { key: s.cwid, cwid: s.cwid, first: s.first || "", last: s.last || "", name: C.fullName(s), email, note, out, link: `#/student/${encodeURIComponent(s.cwid)}`, s };
     }).sort((a, b) => `${a.last} ${a.first}`.localeCompare(`${b.last} ${b.first}`));
   }
@@ -144,6 +148,11 @@
           <div class="filters" style="margin:0 0 8px;align-items:center;flex-wrap:wrap">
             ${g === "students" ? `${STUDENT_STATUSES.map(([k, l]) => `<label class="inline fine" style="align-items:center"><input type="checkbox" data-st="${k}" style="width:auto" ${(f.statuses || []).includes(k) ? "checked" : ""}> ${esc(l)}</label>`).join("")}
               <select id="meConc" style="width:auto"><option value="">All concentrations</option>${concs.map((c) => `<option ${f.conc === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>` : ""}
+            ${g === "survey" ? (() => { const grads = C.students().filter((s) => s.status === "Graduated"), cnt = (st) => grads.filter((s) => C.outreach.surveyStatus(s).state === st).length;
+              return `<div class="fine" id="meSurveyInfo">Graduates are due ${C.outreach.SURVEY_MONTHS} months after their graduation semester ends (dates from Term setup). Once marked sent, they drop off this list.
+                <br>${cnt("sent")} already sent · ${cnt("later")} not due yet${cnt("unknown") ? ` · ${cnt("unknown")} with no graduation semester or date` : ""}
+                ${!C.outreach.surveyLink() ? `<br><span class="err">No survey link saved on <a href="#/outreach-settings">Outreach settings</a>.</span>` : ""}</div>
+                <label class="inline fine" style="align-items:center"><input type="checkbox" id="meOld" style="width:auto" ${f.old ? "checked" : ""}> Also include ${cnt("old")} graduate${cnt("old") === 1 ? "" : "s"} from more than 2 years ago who never got it</label>`; })() : ""}
             ${g === "alumni" ? `<select id="meGrad" style="width:auto"><option value="">All graduation semesters</option>${gradTerms.map((t) => `<option ${f.gradTerm === t ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>` : ""}
           </div>
           <p class="fine">Uses ${esc(G.where)}.</p>
@@ -210,6 +219,7 @@
     });
     $("#meClear").addEventListener("click", () => { if (!confirm("Clear this draft?")) return; try { localStorage.removeItem(draftKey(g)); } catch { /* ignore */ } rer(); });
     $$("[data-st]", v).forEach((cb) => cb.addEventListener("change", () => { C.ssSet(`bascom.mass.filter.${g}`, { ...f, statuses: $$("[data-st]", v).filter((x) => x.checked).map((x) => x.dataset.st) }); rer(); }));
+    $("#meOld")?.addEventListener("change", (e) => { C.ssSet(`bascom.mass.filter.${g}`, { ...f, old: e.target.checked }); rer(); });
     $("#meConc")?.addEventListener("change", (e) => { C.ssSet(`bascom.mass.filter.${g}`, { ...f, conc: e.target.value }); rer(); });
     $("#meGrad")?.addEventListener("change", (e) => { C.ssSet(`bascom.mass.filter.${g}`, { ...f, gradTerm: e.target.value }); rer(); });
     $$("[data-pick]", v).forEach((cb) => cb.addEventListener("change", () => { if (cb.checked) off.delete(cb.dataset.pick); else off.add(cb.dataset.pick); C.ssSet(offKey, [...off]); rer(); }));
@@ -254,7 +264,7 @@
       e.target.disabled = true;
       const term = C.outreach.curSem();
       try {
-        const r = await C.api("outreach/sent", { method: "POST", body: JSON.stringify({ campaign: "mass", name: pending.name, version: 1, date, cwids: pending.cwids, terms: Object.fromEntries(pending.cwids.map((c) => [c, term])) }) });
+        const r = await C.api("outreach/sent", { method: "POST", body: JSON.stringify({ campaign: G.campaign || "mass", name: pending.name, version: 1, date, cwids: pending.cwids, terms: Object.fromEntries(pending.cwids.map((c) => [c, term])) }) });
         C.ssSet(`bascom.mass.pending.${g}`, null);
         await C.loadData(); C.toast(`Logged on ${r.count} record${r.count === 1 ? "" : "s"}`); rer();
       } catch (err) { e.target.disabled = false; C.toast(err.message, true); }
