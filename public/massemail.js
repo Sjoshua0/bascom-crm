@@ -122,7 +122,7 @@
 
     v.innerHTML = `
       <div class="page-head"><div><h1>Emails</h1><div class="muted">Write one message for a whole group and send it from your own Outlook. Recipients always go in <strong>Bcc</strong>, so nobody sees anyone else's address.</div></div></div>
-      <div class="tabs"><a href="#/emails/collin">Collin email</a><a href="#/emails/personal">Personal email</a><a href="#/emails/alumni">Alumni personal email</a><a href="#/outreach">Campaigns</a><a href="#/mass-email" class="active">Mass email</a><a href="#/outreach-settings">Outreach settings</a></div>
+      <div class="tabs"><a href="#/emails/collin">Collin email</a><a href="#/emails/personal">Personal email</a><a href="#/emails/alumni">Alumni personal email</a><a href="#/emails/instructors">Instructors</a><a href="#/outreach">Campaigns</a><a href="#/mass-email" class="active">Mass email</a><a href="#/outreach-settings">Outreach settings</a></div>
       <div class="tabs" id="meGroups" style="margin-top:-6px">${Object.entries(GROUPS).map(([k, x]) => `<a href="#/mass-email/${k}" class="${k === g ? "active" : ""}">${esc(x.label)}</a>`).join("")}</div>
       <div class="grid two" style="align-items:start">
         <div class="panel" id="meWrite">

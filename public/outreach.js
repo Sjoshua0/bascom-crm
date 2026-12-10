@@ -77,7 +77,7 @@
     const d = (label, key, val, hint = "") => `<label class="fine">${esc(label)}<input type="date" data-t="${key}" value="${esc(val || "")}" ${dis}>${hint ? `<span class="fine muted">${esc(hint)}</span>` : ""}</label>`;
     v.innerHTML = `
       <div class="page-head"><div><h1>Emails</h1><div class="muted">Dates, links and signature used by the outreach campaigns. The CRM prepares mail-merge files; you send from your own Outlook.</div></div></div>
-      <div class="tabs"><a href="#/emails/collin">Collin email</a><a href="#/emails/personal">Personal email</a><a href="#/emails/alumni">Alumni personal email</a><a href="#/outreach">Campaigns</a><a href="#/mass-email">Mass email</a><a href="#/outreach-settings" class="active">Outreach settings</a></div>
+      <div class="tabs"><a href="#/emails/collin">Collin email</a><a href="#/emails/personal">Personal email</a><a href="#/emails/alumni">Alumni personal email</a><a href="#/emails/instructors">Instructors</a><a href="#/outreach">Campaigns</a><a href="#/mass-email">Mass email</a><a href="#/outreach-settings" class="active">Outreach settings</a></div>
       ${canEdit ? "" : `<p class="fine">Only administrators can change these settings.</p>`}
       <div class="panel"><h2>Term setup</h2>
         <p class="fine">Session start dates are shared with Planning → Rotation &amp; rules → Term calendar (early alerts use them too).</p>

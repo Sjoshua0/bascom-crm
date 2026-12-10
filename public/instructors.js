@@ -93,6 +93,7 @@
   // everything an instructor teaches in the academic semester (Fall 1 + Fall 2 + full-semester, etc.), matching Planning's Faculty table
   const teachingIn = (f, o) => teaching(f).filter((r) => r.order && C.planning.semesterOf(r.order) === C.planning.semesterOf(o)).sort((a, b) => a.order - b.order || a.course.localeCompare(b.course));
   const nowTeaching = (f) => teachingIn(f, C.currentTermOrder());
+  C.instructorsApi = { list, teachingIn }; // shared with Emails → Instructors
   const BLOCK = { 1: "S1", 2: "S2", 3: "Sm", 4: "F1", 5: "F2" };
   const orderCode = (o) => `${BLOCK[o % 10]} ${String(Math.floor(o / 10)).slice(-2)}`;
 

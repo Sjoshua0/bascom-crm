@@ -12,7 +12,78 @@
   };
   const STATUS_OPTS = [["Active", "Active students"], ["Admitted", "Admitted, not started"], ["Inactive", "Inactive"], ["Prospect", "Prospects"], ["Unverified", "Unverified"], ["any", "All current (not alumni)"]];
 
+  // ---------- Instructors tab: addresses from the instructor records (db.faculty) ----------
+  const nextSem = (o) => { const y = Math.floor(o / 10), s = o % 10; return s === 1 ? y * 10 + 3 : s === 3 ? y * 10 + 4 : (y + 1) * 10 + 1; };
+  const semChoices = () => { const out = [C.planning.semesterOf(C.currentTermOrder())]; while (out.length < 3) out.push(nextSem(out[out.length - 1])); return out; };
+  const instLast = (x) => { const p = String(x.name || "").trim().split(/\s+/); return (p[p.length - 1] + " " + p.join(" ")).toLowerCase(); };
+  const instEmails = (x) => (x.emails || []).map((e) => String(e || "").trim()).filter(Boolean);
+  const instCount = () => (C.instructorsApi ? new Set(C.instructorsApi.list().flatMap((x) => instEmails(x).map((e) => e.toLowerCase()))).size : 0);
+
+  function renderInstructors(v) {
+    const f = C.ssGet("bascom.emailFilter.inst", { sem: "", q: "", sep: "; " });
+    const sems = semChoices();
+    if (f.sem && !sems.includes(Number(f.sem))) f.sem = "";
+    const semLabel = f.sem ? C.planning.semesterLabel(Number(f.sem)) : "";
+    const rows = C.instructorsApi.list()
+      .map((x) => ({ x, list: instEmails(x), courses: f.sem ? [...new Set(C.instructorsApi.teachingIn(x, Number(f.sem)).map((r) => r.course))] : [] }))
+      .filter((r) => !f.sem || r.courses.length)
+      .filter((r) => !f.q || [r.x.name, r.x.cwid, ...r.list].join(" ").toLowerCase().includes(f.q.toLowerCase()))
+      .sort((a, b) => instLast(a.x).localeCompare(instLast(b.x)));
+    const withEmail = rows.filter((r) => r.list.length), without = rows.filter((r) => !r.list.length);
+    const all = [...new Set(withEmail.flatMap((r) => r.list.map((e) => e.toLowerCase())))];
+    const cols = f.sem ? 4 : 3;
+    v.innerHTML = `
+      <div class="page-head"><div><h1>Emails</h1><div class="muted">Copy instructor email addresses to paste into the <strong>Bcc</strong> line in Outlook (never To or Cc, so nobody sees anyone else's address). Addresses come from each instructor's record on the Instructors page.</div></div></div>
+      ${C.emailTabBar("instructors")}
+      <div class="filters" style="align-items:center">
+        <select id="eiSem"><option value="">All instructors</option>${sems.map((o) => `<option value="${o}" ${Number(f.sem) === o ? "selected" : ""}>Teaching in ${esc(C.planning.semesterLabel(o))}</option>`).join("")}</select>
+        <input type="search" id="eiQ" placeholder="Search name or email…" value="${esc(f.q)}">
+        <select id="eiSep" title="Separator between addresses"><option value="; " ${f.sep === "; " ? "selected" : ""}>Separate with ; (Outlook)</option><option value=", " ${f.sep === ", " ? "selected" : ""}>Separate with , (Gmail)</option><option value="\n" ${f.sep === "\n" ? "selected" : ""}>One per line</option></select>
+      </div>
+      <div class="panel" style="margin-bottom:16px">
+        <div class="page-head" style="margin:0 0 10px">
+          <h2 style="margin:0">${all.length} address${all.length === 1 ? "" : "es"} for ${withEmail.length} instructor${withEmail.length === 1 ? "" : "s"}${semLabel ? ` teaching in ${esc(semLabel)}` : ""}</h2>
+          <div class="inline"><button class="btn primary" id="eiCopy" ${all.length ? "" : "disabled"}>Copy all ${all.length}</button><button class="btn" id="eiCsv" ${all.length ? "" : "disabled"}>Export CSV</button></div>
+        </div>
+        <textarea id="eiBox" rows="4" readonly style="font-size:12.5px">${esc(all.join(f.sep))}</textarea>
+        <p class="fine">If the Copy button doesn't work in your browser, click in the box, press Ctrl+A, then Ctrl+C. Paste into <strong>Bcc</strong>. To write the email in the CRM first, use <a href="#/mass-email/instructors">Mass email → Instructors</a>.</p>
+        ${without.length ? `<p class="fine err">${without.length} instructor${without.length === 1 ? " has" : "s have"} no email on file: ${without.map((r) => `<a href="#/instructors/${encodeURIComponent(r.x.id)}">${esc(r.x.name || "(no name)")}</a>`).join(", ")}</p>` : ""}
+      </div>
+      <div class="panel" style="padding:0"><div class="table-wrap"><table class="small-table" id="eiTable">
+        <thead><tr><th>Instructor</th><th>Email</th>${f.sem ? `<th>Teaching in ${esc(semLabel)}</th>` : ""}<th></th></tr></thead>
+        <tbody>${withEmail.map((r) => `<tr>
+          <td><a href="#/instructors/${encodeURIComponent(r.x.id)}"><strong>${esc(r.x.name || "(no name)")}</strong></a></td>
+          <td>${r.list.map((e) => `<a href="mailto:${esc(e)}">${esc(e)}</a>`).join("<br>")}</td>
+          ${f.sem ? `<td class="fine">${esc(r.courses.join(", "))}</td>` : ""}
+          <td><button class="btn sm" data-copy="${esc(r.list.join(f.sep))}">Copy</button></td></tr>`).join("") || `<tr><td colspan="${cols}" class="empty">No instructor emails${semLabel ? ` for ${esc(semLabel)}` : ""}.</td></tr>`}</tbody>
+      </table></div></div>`;
+    const upd = (k, val) => { f[k] = val; C.ssSet("bascom.emailFilter.inst", f); renderInstructors(v); };
+    $("#eiSem").addEventListener("change", (e) => upd("sem", e.target.value));
+    $("#eiQ").addEventListener("change", (e) => upd("q", e.target.value));
+    $("#eiSep").addEventListener("change", (e) => upd("sep", e.target.value));
+    const copy = (text, n) => {
+      const done = () => C.toast(`${n} address${n === 1 ? "" : "es"} copied. Paste into Bcc.`);
+      const fallback = () => { const box = $("#eiBox"); box.value = text; box.select(); try { document.execCommand("copy") ? done() : C.toast("Press Ctrl+C to copy the selected addresses.", true); } catch { C.toast("Press Ctrl+C to copy the selected addresses.", true); } };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
+    };
+    $("#eiCopy").addEventListener("click", () => { copy(all.join(f.sep), all.length); C.logExport(`Copied ${all.length} instructor email addresses`); });
+    $$("[data-copy]", v).forEach((b) => b.addEventListener("click", () => copy(b.dataset.copy, b.dataset.copy.split(/;\s|,\s|\n/).length)));
+    $("#eiCsv").addEventListener("click", () => {
+      C.logExport(`CSV of ${all.length} instructor email addresses`);
+      const q = (x) => `"${String(x ?? "").replace(/"/g, '""')}"`;
+      const out = withEmail.flatMap((r) => r.list.map((e) => [r.x.name || "", e, r.courses.join("; ")]));
+      const head = ["Instructor", "Email", ...(f.sem ? [`Teaching in ${semLabel}`] : [])];
+      C.download(new Blob([[head, ...out.map((r) => (f.sem ? r : r.slice(0, 2)))].map((r) => r.map(q).join(",")).join("\r\n")], { type: "text/csv" }), `bascom-instructor-emails-${C.today()}.csv`);
+    });
+  }
+  C.emailTabBar = (active, counts = {}) => {
+    const t = (href, key, label) => `<a href="${href}" class="${active === key ? "active" : ""}">${label}</a>`;
+    const n = (k) => (counts[k] !== undefined ? ` (${counts[k]})` : "");
+    return `<div class="tabs">${t("#/emails/collin", "collin", `Collin email${n("collin")}`)}${t("#/emails/personal", "personal", `Personal email${n("personal")}`)}${t("#/emails/alumni", "alumni", `Alumni personal email${n("alumni")}`)}${t("#/emails/instructors", "instructors", `Instructors (${instCount()})`)}${t("#/outreach", "", "Campaigns")}${t("#/mass-email", "", "Mass email")}${t("#/outreach-settings", "", "Outreach settings")}</div>`;
+  };
+
   C.routes.emails = (v, tab) => {
+    if (tab === "instructors") return renderInstructors(v);
     tab = TABS[tab] ? tab : "collin";
     const T = TABS[tab];
     const f = C.ssGet("bascom.emailFilter", { status: "Active", conc: "", q: "", sep: "; ", gradTerm: "" });
@@ -36,14 +107,7 @@
 
     v.innerHTML = `
       <div class="page-head"><div><h1>Emails</h1><div class="muted">Copy email addresses to paste into the <strong>Bcc</strong> line in Outlook (never To or Cc, so nobody sees anyone else\'s address). Graduates appear only on the Alumni tab.</div></div></div>
-      <div class="tabs">
-        <a href="#/emails/collin" class="${tab === "collin" ? "active" : ""}">Collin email (${count("collin")})</a>
-        <a href="#/emails/personal" class="${tab === "personal" ? "active" : ""}">Personal email (${count("personal")})</a>
-        <a href="#/emails/alumni" class="${tab === "alumni" ? "active" : ""}">Alumni personal email (${count("alumni")})</a>
-        <a href="#/outreach">Campaigns</a>
-        <a href="#/mass-email">Mass email</a>
-        <a href="#/outreach-settings">Outreach settings</a>
-      </div>
+      ${C.emailTabBar(tab, { collin: count("collin"), personal: count("personal"), alumni: count("alumni") })}
       <div class="filters" style="align-items:center">
         ${T.alumni
           ? `<select id="emGrad"><option value="">All graduation semesters</option>${gradTerms.map((t) => `<option ${f.gradTerm === t ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`
