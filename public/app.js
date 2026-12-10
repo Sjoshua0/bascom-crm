@@ -306,7 +306,7 @@
   function render() {
     const h = location.hash.replace(/^#\/?/, "");
     const [route, arg, sub] = h.split("/");
-    const map = { "": "dash", students: "students", student: "students", courses: "planning", planning: "planning", graduation: "graduation", alumni: "alumni", instructors: "instructors", review: "reports", metrics: "reports", outcomes: "reports", "degree-audit": "requirements", "degree-plan": "requirements", "student-audit": "requirements", "outreach-settings": "emails", outreach: "emails", audit: "admin", requirements: "requirements", records: "students", emails: "emails", reports: "reports", tasks: "tasks", import: "import", admin: "admin", account: "account" };
+    const map = { "": "dash", students: "students", student: "students", courses: "planning", planning: "planning", graduation: "graduation", alumni: "alumni", instructors: "instructors", review: "reports", metrics: "reports", outcomes: "reports", "degree-audit": "requirements", "degree-plan": "requirements", "student-audit": "requirements", "outreach-settings": "emails", "mass-email": "emails", outreach: "emails", audit: "admin", requirements: "requirements", records: "students", emails: "emails", reports: "reports", tasks: "tasks", import: "import", admin: "admin", account: "account" };
     $$("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.nav === map[route || ""]));
     const v = $("#view");
     window.scrollTo(0, 0);

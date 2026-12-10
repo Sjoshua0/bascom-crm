@@ -455,7 +455,7 @@ If anything looks off, reply to this email or book a time with me: {AdvisingLink
     const nIn = ok.filter((r) => !unchecked.has(r.cwid)).length;
     v.innerHTML = `
       <div class="page-head"><div><h1>Emails</h1><div class="muted">Prepare personalized emails, then send them yourself from Outlook with Word mail merge. The CRM never sends email.</div></div></div>
-      <div class="tabs"><a href="#/emails/collin">Collin email</a><a href="#/emails/personal">Personal email</a><a href="#/emails/alumni">Alumni personal email</a><a href="#/outreach" class="active">Campaigns</a><a href="#/outreach-settings">Outreach settings</a></div>
+      <div class="tabs"><a href="#/emails/collin">Collin email</a><a href="#/emails/personal">Personal email</a><a href="#/emails/alumni">Alumni personal email</a><a href="#/outreach" class="active">Campaigns</a><a href="#/mass-email">Mass email</a><a href="#/outreach-settings">Outreach settings</a></div>
       <div class="oc-camps" role="tablist">${Object.values(CAMPAIGNS).map((c) => `<a role="tab" class="chip ${c.id === id ? "plan" : ""}" href="#/outreach/${c.id}" aria-selected="${c.id === id}">${c.id.toUpperCase()}: ${esc(c.name)}</a>`).join("")}</div>
       ${(() => { if (id === "c4" || id === "c6") return ""; const cal = C.outreach.calendar().filter((c) => c.id === id); const due = cal.find((c) => c.state === "due");
         if (due) return `<div class="panel oc-when oc-due" id="ocWhen">📣 ${esc(due.text)}</div>`;

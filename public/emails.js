@@ -41,6 +41,7 @@
         <a href="#/emails/personal" class="${tab === "personal" ? "active" : ""}">Personal email (${count("personal")})</a>
         <a href="#/emails/alumni" class="${tab === "alumni" ? "active" : ""}">Alumni personal email (${count("alumni")})</a>
         <a href="#/outreach">Campaigns</a>
+        <a href="#/mass-email">Mass email</a>
         <a href="#/outreach-settings">Outreach settings</a>
       </div>
       <div class="filters" style="align-items:center">

@@ -556,3 +556,6 @@ td.why.flag { color: var(--bad); }
 .stu-table td.nf .due { display: block; white-space: nowrap; }
 .stu-table td.nf .nf-t { display: block; font-size: 12.5px; color: var(--muted); }
 @media (max-width: 1200px) { .stu-full th:nth-child(6), .stu-full td:nth-child(6) { display: none; } } /* Course map dots: "Courses" still shows the count */
+
+/* Emails → Mass email */
+.me-preview { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; background: var(--bg, #f7f8fa); }

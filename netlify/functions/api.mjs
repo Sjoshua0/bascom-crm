@@ -646,7 +646,7 @@ export default async (req) => {
     if (parts[0] === "outreach" && parts[1] === "sent" && method === "POST") {
       const b = await body();
       const cwids = Array.isArray(b.cwids) ? [...new Set(b.cwids.map(String))].slice(0, 2000) : [];
-      if (!/^c[1-6]$/.test(b.campaign || "") || !cwids.length || !/^\d{4}-\d{2}-\d{2}$/.test(b.date || "") || !b.terms || typeof b.terms !== "object") return json({ error: "Campaign, students, date and terms are required." }, 400);
+      if (!/^(c[1-6]|mass)$/.test(b.campaign || "") || !cwids.length || !/^\d{4}-\d{2}-\d{2}$/.test(b.date || "") || !b.terms || typeof b.terms !== "object") return json({ error: "Campaign, students, date and terms are required." }, 400);
       const at = nowIso(), befores = {};
       const after = await mutateKey(DB_KEY, emptyDb(), (db) => {
         const out = {};
@@ -662,7 +662,7 @@ export default async (req) => {
       });
       const n = Object.keys(after).length;
       await recordHistoryMany(me, befores, after, "edit");
-      await audit(me, "outreach.sent", { summary: `Marked ${b.campaign.toUpperCase()} (${String(b.name || "").slice(0, 80)}) sent on ${b.date} to ${n} student${n === 1 ? "" : "s"}, template version ${Number(b.version) || 1}` });
+      await audit(me, "outreach.sent", { summary: `Marked ${b.campaign === "mass" ? "mass email" : b.campaign.toUpperCase()} (${String(b.name || "").slice(0, 80)}) sent on ${b.date} to ${n} student${n === 1 ? "" : "s"}, template version ${Number(b.version) || 1}` });
       return json({ count: n, at });
     }
 
