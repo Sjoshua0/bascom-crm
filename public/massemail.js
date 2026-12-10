@@ -7,7 +7,7 @@
   const C = window.CRM;
   const { esc, $, $$ } = C;
   const isCollin = (e) => /@collin\.edu$/i.test(e || "");
-  const FIELDS = [["FirstName", "First name"], ["LastName", "Last name"], ["Signature", "Your signature (Outreach settings)"]];
+  const FIELDS = [["FirstName", "First name"], ["LastName", "Last name"], ["Signature", "Your signature (Outreach settings)"], ["SurveyLink", "Alumni survey link (Outreach settings)"]];
   const STUDENT_STATUSES = [["Active", "Active"], ["Admitted", "Admitted, not started"], ["Inactive", "Inactive"], ["Prospect", "Prospects"]];
 
   const GROUPS = {
@@ -118,7 +118,7 @@
     if (!myTo) myTo = C.state.me?.email || "";
     const BATCH = 450; // Microsoft 365 allows 500 recipients per message; stay under it
     const batches = []; for (let i = 0; i < chosen.length; i += BATCH) batches.push(chosen.slice(i, i + BATCH));
-    const fields = bcc ? FIELDS.filter(([k]) => k === "Signature") : FIELDS;
+    const fields = bcc ? FIELDS.filter(([k]) => k === "Signature" || k === "SurveyLink") : FIELDS;
 
     v.innerHTML = `
       <div class="page-head"><div><h1>Emails</h1><div class="muted">Write one message for a whole group and send it from your own Outlook. Recipients always go in <strong>Bcc</strong>, so nobody sees anyone else's address.</div></div></div>
@@ -132,6 +132,7 @@
           <p class="inline fine" style="align-items:center;flex-wrap:wrap">Insert: ${fields.map(([k, l]) => `<button class="btn sm" data-ins="${k}" title="${esc(l)}">{${k}}</button>`).join("")}
             ${(() => { const ks = C.outreach.knownSems(); return `<select id="meTerm" style="width:auto" title="Adds the semester's key dates from Outreach settings → Term setup"><option value="">Insert term dates…</option>${ks.map((s) => `<option>${esc(s)}</option>`).join("")}</select>${ks.length ? "" : ` <a href="#/outreach-settings" class="fine">add term dates</a>`}`; })()}</p>
           <div id="meWarn"></div>
+          ${/\{SurveyLink\}/.test(d.body) && !C.outreach.surveyLink() ? `<p class="err fine">No survey link is saved: add it on <a href="#/outreach-settings">Outreach settings</a>, or remove {SurveyLink}.</p>` : ""}
           ${/\{Signature\}/.test(d.body) && !C.outreach.settings().signature ? `<p class="err fine">No signature is saved yet: add it on <a href="#/outreach-settings">Outreach settings</a>, or remove {Signature}.</p>` : ""}
           <p class="fine muted">Your draft is kept in this browser until you clear it. <a href="javascript:void 0" id="meClear">Clear draft</a></p>
           ${bcc ? `<p class="fine">Everyone gets the same email, so it can't include names or anything about one person (FERPA). To greet each person by name, choose <em>A separate email to each person</em>.</p>` : ""}

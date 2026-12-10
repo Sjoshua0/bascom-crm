@@ -14,6 +14,7 @@
   const curSem = () => { const o = C.currentTermOrder(); return `${o % 10 <= 2 ? "Spring" : o % 10 === 3 ? "Summer" : "Fall"} ${Math.floor(o / 10)}`; };
   const upcomingSems = (n = 4) => { const out = [curSem()]; while (out.length < n) out.push(nextSem(out.at(-1))); return out; };
 
+  const linkValOf = (k) => { const l = (C.state.db.outreach || {}).links || {}; return k in l ? l[k] : k === "alumniSurvey" ? "https://www.surveymonkey.com/r/KWKTMQ8" : ""; };
   const settings = () => { const o = C.state.db.outreach || {}; return { terms: o.terms || {}, links: o.links || {}, signature: o.signature || "", updatedAt: o.updatedAt, updatedBy: o.updatedBy }; };
   // everything known about one semester: session dates (from the term calendar) + registration and graduation dates
   function termInfo(label) {
@@ -73,7 +74,7 @@
     return out.filter((x, i, a) => !(x.state === "setup" && a.some((y) => y.id === x.id && y.state !== "setup")));
   }
 
-  C.outreach = { settings, termInfo, termText, knownSems, calendar, CAMPAIGNS, upcomingSems, curSem, nextSem, sessionsOf, semOrder, fmtShort };
+  C.outreach = { surveyLink: () => linkValOf("alumniSurvey"), settings, termInfo, termText, knownSems, calendar, CAMPAIGNS, upcomingSems, curSem, nextSem, sessionsOf, semOrder, fmtShort };
 
   // ---------- dashboard panel ----------
   C.outreach.dashboardHtml = () => {
@@ -85,7 +86,9 @@
   };
 
   // ---------- Emails → Outreach settings ----------
-  const LINKS = [["registration", "Registration instructions"], ["gradApp", "Graduation application"], ["advising", "Advising appointment booking"], ["degreePlan", "Degree plan"]];
+  const LINKS = [["registration", "Registration instructions"], ["gradApp", "Graduation application"], ["advising", "Advising appointment booking"], ["degreePlan", "Degree plan"], ["alumniSurvey", "Alumni survey (SurveyMonkey)"]];
+  const LINK_DEFAULTS = { alumniSurvey: "https://www.surveymonkey.com/r/KWKTMQ8" }; // filled in until you save a different link (or clear it)
+  const linkVal = (o, k) => (k in o.links ? o.links[k] : LINK_DEFAULTS[k] || "");
   C.routes["outreach-settings"] = (v) => {
     const canEdit = C.isAdmin(), dis = canEdit ? "" : "disabled", o = settings(), sems = upcomingSems(4);
     const d = (label, key, val, hint = "") => `<label class="fine">${esc(label)}<input type="date" data-t="${key}" value="${esc(val || "")}" ${dis}>${hint ? `<span class="fine muted">${esc(hint)}</span>` : ""}</label>`;
@@ -115,8 +118,8 @@
         </div>
       </div>
       <div class="panel"><h2>Links</h2><div class="form-grid">
-        ${LINKS.map(([k, l]) => `<label>${esc(l)}<input type="url" data-link="${k}" value="${esc(o.links[k] || "")}" placeholder="https://…" ${dis}></label>`).join("")}
-      </div></div>
+        ${LINKS.map(([k, l]) => `<label>${esc(l)}<input type="url" data-link="${k}" value="${esc(linkVal(o, k))}" placeholder="https://…" ${dis}></label>`).join("")}
+      </div><p class="fine muted">The alumni survey link can go in any Mass email with <code>{SurveyLink}</code>. The survey itself stays in SurveyMonkey; no CRM data is sent there.</p></div>
       <div class="panel"><h2>Signature</h2>
         <label>Added at the end of every campaign email<textarea id="osSig" rows="5" ${dis} placeholder="Your name&#10;Title&#10;Program&#10;Phone · email">${esc(o.signature)}</textarea></label>
       </div>
@@ -163,7 +166,7 @@
         const pairs = s.one ? [["start", "end"], ["regOpen", "regLast"]] : [["f1Start", "f1End"], ["f2Start", "f2End"], ["f1End", "f2Start"], ["regOpen", "regLast"]];
         for (const [a, b] of pairs) if (val(a) && val(b) && val(a) > val(b)) return C.toast(`${sem}: ${LABEL[a]} is after ${LABEL[b].toLowerCase()}.`, true);
       }
-      for (const [k] of LINKS) { const u = v.querySelector(`[data-link="${k}"]`).value.trim(); if (u && !/^https:\/\/\S+$/i.test(u)) return C.toast(`${LINKS.find((x) => x[0] === k)[1]}: links must start with https://`, true); if (u) links[k] = u; }
+      for (const [k] of LINKS) { const u = v.querySelector(`[data-link="${k}"]`).value.trim(); if (u && !/^https:\/\/\S+$/i.test(u)) return C.toast(`${LINKS.find((x) => x[0] === k)[1]}: links must start with https://`, true); if (u || k in LINK_DEFAULTS) links[k] = u; }
       const value = { terms, links, signature: $("#osSig").value.replace(/\s+$/, ""), updatedAt: C.today(), updatedBy: C.state.user };
       try {
         await C.api("meta/outreach", { method: "PUT", body: JSON.stringify({ value }) });

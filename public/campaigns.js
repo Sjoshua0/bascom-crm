@@ -318,14 +318,16 @@ If anything looks off, reply to this email or book a time with me: {AdvisingLink
   const planGaps = () => (C.degreePlan.confirmations().length ? C.degreePlan.confirmations() : []);
 
   // fill a template for preview / .eml
-  const render = (text, values) => text.replace(/\{(\w+)\}/g, (m, k) => (k === "Signature" ? C.outreach.settings().signature : k in values ? values[k] : m));
-  const unknownFields = (text) => [...new Set([...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).filter((k) => k !== "Signature" && !FIELD_NAMES.includes(k)))];
+  // the same for everyone, so written in as text: {Signature} and {SurveyLink} (from Outreach settings)
+  const fixedFields = () => ({ Signature: C.outreach.settings().signature, SurveyLink: C.outreach.surveyLink() });
+  const render = (text, values) => { const fx = fixedFields(); return text.replace(/\{(\w+)\}/g, (m, k) => (k in fx ? fx[k] : k in values ? values[k] : m)); };
+  const unknownFields = (text) => [...new Set([...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).filter((k) => !(k in fixedFields()) && !FIELD_NAMES.includes(k)))];
 
   // ---------- files ----------
   const xmlEsc = (x) => String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   function docx(body) {
-    const sig = C.outreach.settings().signature;
-    const lines = body.replace(/\{Signature\}/g, sig).split("\n");
+    const fx = fixedFields();
+    const lines = body.replace(/\{(Signature|SurveyLink)\}/g, (m, k) => fx[k]).split("\n");
     const run = (t) => `<w:r><w:t xml:space="preserve">${xmlEsc(t)}</w:t></w:r>`;
     const field = (k) => `<w:fldSimple w:instr=" MERGEFIELD ${k} "><w:r><w:rPr><w:noProof/></w:rPr><w:t>«${k}»</w:t></w:r></w:fldSimple>`;
     const para = (line) => `<w:p>${line.split(/(\{\w+\})/).filter((x) => x !== "").map((part) => { const m = part.match(/^\{(\w+)\}$/); return m && FIELD_NAMES.includes(m[1]) ? field(m[1]) : run(part); }).join("")}</w:p>`;

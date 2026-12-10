@@ -79,6 +79,29 @@ const api = async (p, { method = "GET", body, token } = {}) => { const r = await
   const prev = await page.textContent("#mePreview");
   check("Preview shows the dates", prev.includes("Fall 2026 key dates"), prev);
 
+  // alumni survey link on Outreach settings, usable as {SurveyLink} in Mass email
+  const SURVEY = "https://www.surveymonkey.com/r/KWKTMQ8";
+  await page.goto(BASE + "/#/outreach-settings"); await page.waitForSelector('[data-link="alumniSurvey"]');
+  check("Survey link field is prefilled", (await page.inputValue('[data-link="alumniSurvey"]')) === SURVEY);
+  await card(0).locator('[data-t="f1End"]').fill("2026-10-18");
+  await page.click("#osSave"); await page.waitForTimeout(1200);
+  check("Survey link saved", (await api("data", { token: T })).outreach?.links?.alumniSurvey === SURVEY);
+  await page.goto(BASE + "/#/mass-email/alumni"); await page.waitForSelector('[data-ins="SurveyLink"]');
+  await page.fill("#meSubject", "Alumni survey"); await page.fill("#meBody", "Please take our survey: ");
+  await page.evaluate(() => { const t = document.querySelector("#meBody"); t.setSelectionRange(t.value.length, t.value.length); });
+  await page.click('[data-ins="SurveyLink"]');
+  check("{SurveyLink} button available in Bcc mode", (await page.inputValue("#meBody")) === "Please take our survey: {SurveyLink}");
+  check("Preview shows the survey link", (await page.textContent("#mePreview")).includes(SURVEY));
+  check("No unknown-field warning", !(await page.textContent("#meWarn")).includes("SurveyLink"));
+  await page.click("#meCopyBody"); await page.waitForTimeout(300);
+  check("Copied message has the real link", (await page.evaluate(() => navigator.clipboard.readText())).includes(SURVEY));
+  // clearing it is respected (not refilled)
+  await page.goto(BASE + "/#/outreach-settings"); await page.waitForSelector('[data-link="alumniSurvey"]');
+  await page.fill('[data-link="alumniSurvey"]', ""); await page.click("#osSave"); await page.waitForTimeout(1200);
+  await page.goto(BASE + "/#/outreach-settings"); await page.waitForSelector('[data-link="alumniSurvey"]');
+  check("Cleared survey link stays cleared", (await page.inputValue('[data-link="alumniSurvey"]')) === "");
+  await page.fill('[data-link="alumniSurvey"]', SURVEY); await page.click("#osSave"); await page.waitForTimeout(1200);
+
   await page.goto(BASE + "/#/outreach-settings"); await page.waitForSelector(".os-term");
   await page.screenshot({ path: process.env.SHOT || "/tmp/term-setup.png", fullPage: true });
   check("No page errors", errors.length === 0, errors);
