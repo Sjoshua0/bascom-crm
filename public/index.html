@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>BASCOM Student CRM</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231f4e79'/><path d='M8 21l8-11 8 11' stroke='white' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>">
+</head>
+<body>
+  <div id="login" class="login hidden">
+    <div class="login-card">
+      <div class="brand big"><span class="logo">B</span><div><strong>BASCOM Student CRM</strong><small>Healthcare Management · Student progress</small></div></div>
+
+      <form id="loginForm" class="stack-sm hidden">
+        <label>Email <input id="loginEmail" type="email" autocomplete="username" required></label>
+        <label>Password <input id="loginPw" type="password" autocomplete="current-password" required></label>
+        <button class="btn primary" type="submit">Sign in</button>
+        <p id="loginErr" class="err"></p>
+        <p class="fine">Forgot your password? Ask a CRM administrator to reset it.</p>
+      </form>
+
+      <form id="setupForm" class="stack-sm hidden">
+        <p><strong>First-time setup.</strong> Create the first administrator account. You'll need the setup key (the <code>APP_PASSWORD</code> value set in Netlify).</p>
+        <label>Setup key <input id="setupKey" type="password" required></label>
+        <label>Your name <input id="setupName" autocomplete="name" required></label>
+        <label>Your email <input id="setupEmail" type="email" autocomplete="username" required></label>
+        <label>Choose a password (10+ characters) <input id="setupPw" type="password" minlength="10" autocomplete="new-password" required></label>
+        <label>Confirm password <input id="setupPw2" type="password" minlength="10" autocomplete="new-password" required></label>
+        <button class="btn primary" type="submit">Create administrator account</button>
+        <p id="setupErr" class="err"></p>
+      </form>
+
+      <form id="pwForm" class="stack-sm hidden">
+        <p id="pwIntro"><strong>Change your password</strong></p>
+        <label>Current (temporary) password <input id="pwCur" type="password" autocomplete="current-password" required></label>
+        <label>New password (10+ characters) <input id="pwNew" type="password" minlength="10" autocomplete="new-password" required></label>
+        <label>Confirm new password <input id="pwNew2" type="password" minlength="10" autocomplete="new-password" required></label>
+        <button class="btn primary" type="submit">Save password</button>
+        <p id="pwErr" class="err"></p>
+      </form>
+
+      <p class="fine">Contains FERPA-protected student records. Authorized program staff only. Activity is logged.</p>
+    </div>
+  </div>
+
+  <div id="app" class="hidden">
+    <header class="topbar">
+      <div class="brand"><span class="logo">B</span><div><strong>BASCOM CRM</strong><small>Student progress</small></div></div>
+      <button type="button" class="btn ghost sm menu-btn" id="menuBtn" aria-expanded="false" aria-controls="nav">☰ Menu</button>
+      <nav id="nav">
+        <a href="#/" data-nav="dash">Dashboard</a>
+        <a href="#/students" data-nav="students">Students</a>
+        <a href="#/tasks" data-nav="tasks">Follow-ups <span id="taskBadge" class="badge hidden"></span></a>
+        <a href="#/requirements" data-nav="requirements">Requirements</a>
+        <a href="#/emails" data-nav="emails">Emails</a>
+        <a href="#/reports" data-nav="reports">Reports</a>
+        <a href="#/planning" data-nav="planning">Planning</a>
+        <a href="#/graduation" data-nav="graduation">Graduation</a>
+        <a href="#/alumni" data-nav="alumni">Alumni</a>
+        <a href="#/instructors" data-nav="instructors">Instructors</a>
+        <a href="#/import" data-nav="import">Import / Export</a>
+        <a href="#/admin" data-nav="admin" data-admin class="hidden">Admin</a>
+      </nav>
+      <div class="who"><a href="#/account" id="whoName" title="My account" style="color:#fff"></a><button id="logout" class="btn ghost sm">Sign out</button></div>
+    </header>
+    <div id="remBanner" class="rem-banner hidden"></div>
+    <main id="view"></main>
+  </div>
+  <div id="toast" class="toast"></div>
+
+  <script src="vendor/xlsx.full.min.js"></script>
+  <script src="vendor/jspdf.umd.min.js"></script>
+  <script src="vendor/jspdf.plugin.autotable.min.js"></script>
+  <script src="importer.js"></script>
+  <script src="app.js"></script>
+  <script src="progress.js"></script>
+  <script src="features.js"></script>
+  <script src="requirements.js"></script>
+  <script src="emails.js"></script>
+  <script src="reports.js"></script>
+  <script src="records.js"></script>
+  <script src="audit.js"></script>
+  <script src="degreeaudit.js"></script>
+  <script src="docs.js"></script>
+  <script src="review.js"></script>
+  <script src="metrics.js"></script>
+  <script src="outcomes.js"></script>
+  <script src="degreeplan.js"></script>
+  <script src="degaudit.js"></script>
+  <script src="outreach.js"></script>
+  <script src="campaigns.js"></script>
+  <script src="instructors.js"></script>
+</body>
+</html>

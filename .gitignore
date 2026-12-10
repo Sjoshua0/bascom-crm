@@ -1,0 +1,11 @@
+# never commit build output, local server state, secrets, or any data exports
+node_modules/
+.netlify/
+.env
+.env.*
+*.xlsx
+*.csv
+*.zip
+*.eml
+*.docx
+backups/
