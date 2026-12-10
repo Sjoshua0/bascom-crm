@@ -1,0 +1,12 @@
+{
+  "name": "bascom-crm",
+  "private": true,
+  "type": "module",
+  "description": "BASCOM student CRM (Collin College BAS in Clinical Operations Management)",
+  "scripts": {
+    "dev": "netlify dev --offline --port 8888"
+  },
+  "dependencies": {
+    "@netlify/blobs": "^8.1.0"
+  }
+}

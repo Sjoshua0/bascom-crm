@@ -9,3 +9,4 @@ node_modules/
 *.eml
 *.docx
 backups/
+package-lock.json
