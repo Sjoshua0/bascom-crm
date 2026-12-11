@@ -13,21 +13,21 @@
   const GROUPS = {
     students: { label: "Current students", noun: "student", where: "their Collin email address", log: true },
     alumni: { label: "Alumni", noun: "graduate", where: "their personal email (Collin email if no personal one is on file)", log: true },
-    survey: { label: "Alumni survey due", noun: "graduate", where: "their personal email (Collin email if no personal one is on file)", log: true, campaign: "survey" },
+    survey: { label: "Alumni survey", noun: "graduate", where: "their personal email (Collin email if no personal one is on file)", log: true, campaign: "survey" },
     instructors: { label: "Instructors", noun: "instructor", where: "the first email on their instructor record", log: false },
   };
   const DEFAULT_DRAFT = {
     students: { subject: "", body: "Hello {FirstName},\n\n\n\n{Signature}" },
     alumni: { subject: "", body: "Hello {FirstName},\n\n\n\n{Signature}" },
     instructors: { subject: "", body: "Hello {FirstName},\n\n\n\n{Signature}" },
-    survey: { subject: "How are you doing? BAS alumni survey", body: "Hello,\n\nCongratulations again on completing the Bachelor of Applied Science in Clinical Operations Management at Collin College! It has been about six months since you graduated, and we would love to hear how you are doing.\n\nPlease take a few minutes to complete our alumni survey:\n{SurveyLink}\n\nYour answers help us improve the program for future students. Thank you!\n\n{Signature}" },
+    survey: { subject: "BAS alumni survey: how are you doing?", body: "Hello,\n\nWe would love to hear how you are doing since completing the Bachelor of Applied Science in Clinical Operations Management at Collin College.\n\nPlease take a few minutes to complete our alumni survey:\n{SurveyLink}\n\nYour answers help us improve the program for future students. Thank you!\n\n{Signature}" },
   };
 
   // drafts are kept in this browser only, so a half-written message survives a reload
   const draftKey = (g) => `bascom.mass.draft.${g}`;
   const getDraft = (g) => { try { return { ...DEFAULT_DRAFT[g], ...JSON.parse(localStorage.getItem(draftKey(g)) || "{}") }; } catch { return { ...DEFAULT_DRAFT[g] }; } };
   const setDraft = (g, d) => { try { localStorage.setItem(draftKey(g), JSON.stringify(d)); } catch { /* private window: not kept */ } };
-  const getFilter = (g) => C.ssGet(`bascom.mass.filter.${g}`, g === "students" ? { statuses: ["Active", "Admitted"], conc: "" } : g === "alumni" ? { gradTerm: "" } : g === "survey" ? { old: false } : {});
+  const getFilter = (g) => C.ssGet(`bascom.mass.filter.${g}`, g === "students" ? { statuses: ["Active", "Admitted"], conc: "" } : g === "alumni" ? { gradTerm: "" } : g === "survey" ? { old: false, kind: "all" } : {});
 
   const splitName = (name) => { const p = String(name || "").trim().split(/\s+/); return { first: p[0] || "", last: p.length > 1 ? p.slice(1).join(" ") : "" }; };
 
@@ -39,7 +39,8 @@
         return { key: x.id, first: n.first, last: n.last, name: x.name || "(no name)", email: em[0] || "", note: em.length > 1 ? `${em.length} emails on file; using ${em[0]}` : "", out: em.length ? "" : "No email on file", link: `#/instructors/${encodeURIComponent(x.id)}` };
       }).sort((a, b) => `${a.last} ${a.first}`.localeCompare(`${b.last} ${b.first}`));
     }
-    const surveyOk = (s) => { const st = C.outreach.surveyStatus(s).state; return st === "due" || (f.old && st === "old"); };
+    const surveyOk = (s) => { const st = C.outreach.surveyStatus(s).state, k = f.kind || "all";
+      return (k !== "followup" && (st === "due" || (f.old && st === "old"))) || (k !== "first" && st === "followup"); };
     const list = C.students().filter((s) => (g === "survey" ? s.status === "Graduated" && surveyOk(s)
       : g === "alumni" ? s.status === "Graduated" && (!f.gradTerm || (s.gradTerm || "Not recorded") === f.gradTerm)
       : (f.statuses || []).includes(s.status) && (!f.conc || s.concentration === f.conc)));
@@ -57,7 +58,9 @@
         if (!email) out = "No email on file";
       }
       if (!out && s.outreachOptOut) out = `Opted out of outreach emails (${C.fmtDate(s.outreachOptOut.at)})`;
-      if (g === "survey") { const ss = C.outreach.surveyStatus(s); note = [`Graduated ${s.gradTerm || C.fmtDate(ss.grad)}; survey due ${C.fmtDate(ss.due)}`, note].filter(Boolean).join(". "); }
+      if (g === "survey") { const ss = C.outreach.surveyStatus(s);
+        const what = ss.state === "followup" ? `Yearly follow-up due ${C.fmtDate(ss.due)} (sent ${ss.sends} time${ss.sends === 1 ? "" : "s"}, last ${C.fmtDate(ss.last)})` : `Graduated ${ss.grad && s.gradTerm ? s.gradTerm : C.fmtDate(ss.grad)}; first survey due ${C.fmtDate(ss.due)}`;
+        note = [what, note].filter(Boolean).join(". "); }
       return { key: s.cwid, cwid: s.cwid, first: s.first || "", last: s.last || "", name: C.fullName(s), email, note, out, link: `#/student/${encodeURIComponent(s.cwid)}`, s };
     }).sort((a, b) => `${a.last} ${a.first}`.localeCompare(`${b.last} ${b.first}`));
   }
@@ -100,6 +103,29 @@
     return C.zip(parts);
   }
   const unknownFields = (text) => [...new Set([...String(text).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).filter((k) => !FIELDS.some(([f]) => f === k)))];
+
+  // ---------- alumni survey tracker: who has been sent the survey and who hasn't ----------
+  const TRK = [["all", "All graduates"], ["notsent", "Never sent"], ["sent", "Sent at least once"], ["due", "Due now"], ["optout", "Opted out / no email"]];
+  function trackerRows(filter) {
+    return C.students().filter((s) => s.status === "Graduated").map((s) => {
+      const ss = C.outreach.surveyStatus(s), noEmail = !(s.emails || []).length;
+      const [cls, label] = s.outreachOptOut ? ["none", "Opted out"]
+        : { due: ["bad", "First survey due"], followup: ["bad", "Follow-up due"], sent: ["ok", "Sent"], done: ["ok", "Sent"], later: ["plan", "Not due yet"], old: ["none", "Never sent (graduated 2+ years ago)"], unknown: ["none", "No graduation semester"] }[ss.state];
+      const next = s.outreachOptOut || ["done", "unknown", "old"].includes(ss.state) ? "" : ss.due;
+      return { s, ss, cls, label: label + (noEmail && !s.outreachOptOut ? " (no email on file)" : ""), noEmail, next, grad: s.gradTerm || (ss.grad ? C.fmtDate(ss.grad) : "") };
+    }).filter((r) => filter === "notsent" ? !r.ss.sends : filter === "sent" ? r.ss.sends > 0 : filter === "due" ? !r.s.outreachOptOut && ["due", "followup"].includes(r.ss.state) : filter === "optout" ? r.s.outreachOptOut || r.noEmail : true)
+      .sort((a, b) => String(b.ss.grad || "").localeCompare(String(a.ss.grad || "")) || C.sortName(a.s).localeCompare(C.sortName(b.s)));
+  }
+  function trackerHtml() {
+    const filter = C.ssGet("bascom.mass.trk", "all"), rows = trackerRows(filter), all = trackerRows("all");
+    const sent = all.filter((r) => r.ss.sends > 0).length;
+    return `<div class="panel" id="meTracker" style="margin-top:16px">
+      <div class="page-head" style="margin:0 0 6px"><h2 style="margin:0">Survey tracker</h2>
+        <div class="inline"><select id="meTrk" style="width:auto">${TRK.map(([k, l]) => `<option value="${k}" ${filter === k ? "selected" : ""}>${esc(l)}</option>`).join("")}</select><button class="btn sm" id="meTrkCsv" ${rows.length ? "" : "disabled"}>Export CSV</button></div></div>
+      <p class="fine" id="meTrkSummary">${all.length} graduates · ${sent} sent the survey at least once · ${all.length - sent} never sent</p>
+      <div class="table-wrap" style="max-height:480px;overflow:auto"><table class="small-table" id="meTrkTable"><thead><tr><th>Graduate</th><th>Graduated</th><th>Status</th><th>Surveys sent</th><th>Last sent</th><th>Next due</th></tr></thead>
+      <tbody>${rows.map((r) => `<tr data-cwid="${esc(r.s.cwid)}"><td><a href="#/student/${encodeURIComponent(r.s.cwid)}">${esc(C.fullName(r.s))}</a></td><td>${esc(r.grad)}</td><td><span class="chip ${r.cls}">${esc(r.label)}</span></td><td>${r.ss.sends || 0}</td><td>${r.ss.last ? esc(C.fmtDate(r.ss.last)) : "—"}</td><td>${r.next ? esc(C.fmtDate(r.next)) : "—"}</td></tr>`).join("") || `<tr><td colspan="6" class="empty">Nobody here.</td></tr>`}</tbody></table></div></div>`;
+  }
 
   // ---------- page ----------
   C.routes["mass-email"] = (v, group) => {
@@ -148,11 +174,11 @@
           <div class="filters" style="margin:0 0 8px;align-items:center;flex-wrap:wrap">
             ${g === "students" ? `${STUDENT_STATUSES.map(([k, l]) => `<label class="inline fine" style="align-items:center"><input type="checkbox" data-st="${k}" style="width:auto" ${(f.statuses || []).includes(k) ? "checked" : ""}> ${esc(l)}</label>`).join("")}
               <select id="meConc" style="width:auto"><option value="">All concentrations</option>${concs.map((c) => `<option ${f.conc === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>` : ""}
-            ${g === "survey" ? (() => { const grads = C.students().filter((s) => s.status === "Graduated"), cnt = (st) => grads.filter((s) => C.outreach.surveyStatus(s).state === st).length;
-              return `<div class="fine" id="meSurveyInfo">Graduates are due ${C.outreach.SURVEY_MONTHS} months after their graduation semester ends (dates from Term setup). Once marked sent, they drop off this list.
-                <br>${cnt("sent")} already sent · ${cnt("later")} not due yet${cnt("unknown") ? ` · ${cnt("unknown")} with no graduation semester or date` : ""}
+            ${g === "survey" ? (() => { const grads = C.students().filter((s) => s.status === "Graduated" && !s.outreachOptOut), cnt = (st) => grads.filter((s) => C.outreach.surveyStatus(s).state === st).length, cfg = C.outreach.surveyCfg();
+              return `<div class="fine" id="meSurveyInfo">First survey: at the start of the next ${cfg.summer ? "" : "Fall or Spring "}semester after graduation. ${cfg.followUp ? "Then a yearly follow-up, 12 months after the last one was sent." : "No follow-ups."} <a href="#/outreach-settings">Change</a>
                 ${!C.outreach.surveyLink() ? `<br><span class="err">No survey link saved on <a href="#/outreach-settings">Outreach settings</a>.</span>` : ""}</div>
-                <label class="inline fine" style="align-items:center"><input type="checkbox" id="meOld" style="width:auto" ${f.old ? "checked" : ""}> Also include ${cnt("old")} graduate${cnt("old") === 1 ? "" : "s"} from more than 2 years ago who never got it</label>`; })() : ""}
+                <select id="meKind" style="width:auto"><option value="all">Everyone due (${cnt("due") + cnt("followup")})</option><option value="first" ${f.kind === "first" ? "selected" : ""}>First survey only (${cnt("due")})</option><option value="followup" ${f.kind === "followup" ? "selected" : ""}>Yearly follow-ups only (${cnt("followup")})</option></select>
+                ${f.kind !== "followup" && cnt("old") ? `<label class="inline fine" style="align-items:center"><input type="checkbox" id="meOld" style="width:auto" ${f.old ? "checked" : ""}> Also include ${cnt("old")} graduate${cnt("old") === 1 ? "" : "s"} from more than 2 years ago who never got it</label>` : ""}`; })() : ""}
             ${g === "alumni" ? `<select id="meGrad" style="width:auto"><option value="">All graduation semesters</option>${gradTerms.map((t) => `<option ${f.gradTerm === t ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>` : ""}
           </div>
           <p class="fine">Uses ${esc(G.where)}.</p>
@@ -187,9 +213,18 @@
             <p class="inline" style="align-items:center"><label class="inline fine" style="align-items:center">Date sent<input type="date" id="meSentDate" value="${esc(C.today())}" max="${esc(C.today())}" style="width:auto"></label>
             <button class="btn primary sm" id="meMarkSent">Mark ${pending.cwids.length} as sent</button><button class="btn sm" id="meDiscard">I didn't send it</button></p></div>` : ""}</div>
         </div>
-      </div>`;
+      </div>
+      ${g === "survey" ? trackerHtml() : ""}`;
 
     const rer = () => { const y = scrollY; C.routes["mass-email"](v, g); scrollTo(0, y); };
+    $("#meKind")?.addEventListener("change", (e) => { C.ssSet(`bascom.mass.filter.${g}`, { ...f, kind: e.target.value }); C.ssSet(offKey, []); rer(); });
+    $("#meTrk")?.addEventListener("change", (e) => { C.ssSet("bascom.mass.trk", e.target.value); rer(); });
+    $("#meTrkCsv")?.addEventListener("click", () => {
+      const rows = trackerRows(C.ssGet("bascom.mass.trk", "all"));
+      C.logExport(`CSV of the alumni survey tracker (${rows.length} graduates)`);
+      const q = (x) => `"${String(x ?? "").replace(/"/g, '""')}"`;
+      C.download(new Blob([[["CWID", "Last Name", "First Name", "Graduated", "Status", "Surveys sent", "Last sent", "Next due"], ...rows.map((r) => [r.s.cwid, r.s.last, r.s.first, r.grad, r.label, r.ss.sends, r.ss.last || "", r.next])].map((r) => r.map(q).join(",")).join("\r\n")], { type: "text/csv" }), `bascom-alumni-survey-tracker-${C.today()}.csv`);
+    });
     const saveDraft = () => setDraft(g, { subject: $("#meSubject").value, body: $("#meBody").value });
     // typing updates the preview, the field check and the download button in place
     const refresh = () => {

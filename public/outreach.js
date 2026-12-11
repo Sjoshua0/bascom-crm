@@ -15,7 +15,7 @@
   const upcomingSems = (n = 4) => { const out = [curSem()]; while (out.length < n) out.push(nextSem(out.at(-1))); return out; };
 
   const linkValOf = (k) => { const l = (C.state.db.outreach || {}).links || {}; return k in l ? l[k] : k === "alumniSurvey" ? "https://www.surveymonkey.com/r/KWKTMQ8" : ""; };
-  const settings = () => { const o = C.state.db.outreach || {}; return { terms: o.terms || {}, links: o.links || {}, signature: o.signature || "", updatedAt: o.updatedAt, updatedBy: o.updatedBy }; };
+  const settings = () => { const o = C.state.db.outreach || {}; return { terms: o.terms || {}, links: o.links || {}, signature: o.signature || "", survey: o.survey || {}, updatedAt: o.updatedAt, updatedBy: o.updatedBy }; };
   // everything known about one semester: session dates (from the term calendar) + registration and graduation dates
   function termInfo(label) {
     const cal = C.state.db.termCalendar || {}, t = settings().terms[label] || {}, s = sessionsOf(label);
@@ -38,30 +38,41 @@
   }
   // semesters with any dates saved, newest last (for Mass email → Insert term dates)
   const knownSems = () => [...new Set([...upcomingSems(4), ...Object.keys(settings().terms)])].filter((s) => /^(Spring|Summer|Fall) \d{4}$/.test(s) && termText(s)).sort((a, b) => semOrder(a) - semOrder(b));
-  // ---------- alumni survey: due 6 months after graduation ----------
-  // graduation date = the end of the graduation semester from Term setup (2nd 8-week end, or summer end);
-  // if that isn't filled in: May 31 (Spring), Aug 31 (Summer), Dec 31 (Fall). No graduation term: the day they were marked Graduated.
-  const SURVEY_MONTHS = 6, SURVEY_OLD_MONTHS = 24;
+  // ---------- alumni survey ----------
+  // First survey: at the start of the semester after the graduation semester (the next Fall or Spring; Summer counts
+  // only if Outreach settings says so). Then a yearly follow-up, 12 months after the last one was marked sent.
+  // Semester start = Term setup's 1st 8-week start (or summer start); if not filled in: Jan 15, Jun 1 or Aug 25.
+  const SURVEY_OLD_MONTHS = 24;
   const addMonths = (iso, n) => { const [y, m, d] = iso.split("-").map(Number); const x = new Date(Date.UTC(y, m - 1 + n, 1)); const last = new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth() + 1, 0)).getUTCDate(); x.setUTCDate(Math.min(d, last)); return x.toISOString().slice(0, 10); };
-  function gradDate(s) {
+  const surveyCfg = () => { const x = (C.state.db.outreach || {}).survey || {}; return { summer: !!x.summer, followUp: x.followUp !== false }; };
+  const START_FALLBACK = { Spring: "01-15", Summer: "06-01", Fall: "08-25" };
+  const semStart = (label) => { const t = termInfo(label); return (t.summer ? t.start : t.f1Start) || `${label.split(" ")[1]}-${START_FALLBACK[label.split(" ")[0]]}`; };
+  function gradSem(s) {
     const m = String(s.gradTerm || "").match(/(Spring|Summer|Fall)\s+(\d{4})/i);
-    if (m) {
-      const label = `${m[1][0].toUpperCase()}${m[1].slice(1).toLowerCase()} ${m[2]}`, t = termInfo(label);
-      const end = t.summer ? t.end : t.f2End;
-      return end || `${m[2]}-${{ Spring: "05-31", Summer: "08-31", Fall: "12-31" }[label.split(" ")[0]]}`;
-    }
-    return s.graduatedAt ? String(s.graduatedAt).slice(0, 10) : "";
+    if (m) return `${m[1][0].toUpperCase()}${m[1].slice(1).toLowerCase()} ${m[2]}`;
+    if (!s.graduatedAt) return "";
+    const [y, mo] = String(s.graduatedAt).slice(0, 7).split("-").map(Number);
+    return `${mo <= 5 ? "Spring" : mo <= 8 ? "Summer" : "Fall"} ${y}`;
   }
-  const surveySent = (s) => (s.outreachLog || []).filter((e) => e.c === "survey").at(-1) || null;
-  // { due: date the survey is due, state: "sent" | "due" | "old" (due, but graduated more than 2 years ago) | "later" | "unknown" }
+  function gradDate(s) {
+    const sem = gradSem(s); if (!sem) return "";
+    if (!s.gradTerm && s.graduatedAt) return String(s.graduatedAt).slice(0, 10);
+    const t = termInfo(sem), end = t.summer ? t.end : t.f2End;
+    return end || `${sem.split(" ")[1]}-${{ Spring: "05-31", Summer: "08-31", Fall: "12-31" }[sem.split(" ")[0]]}`;
+  }
+  function firstSurveySem(s) { const g = gradSem(s); if (!g) return ""; let n = nextSem(g); if (!surveyCfg().summer && n.startsWith("Summer")) n = nextSem(n); return n; }
+  const surveySends = (s) => (s.outreachLog || []).filter((e) => e.c === "survey").sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  // state: "due" (first survey due) | "followup" (yearly follow-up due) | "sent" (waiting for the next follow-up) | "done" (sent, follow-ups off)
+  //        | "later" (first survey not due yet) | "old" (never sent, graduated more than 2 years ago) | "unknown" (no graduation semester)
   function surveyStatus(s, today = C.today()) {
-    const g = gradDate(s); if (!g) return { state: "unknown", grad: "" };
-    const due = addMonths(g, SURVEY_MONTHS), sent = surveySent(s);
-    if (sent) return { state: "sent", grad: g, due, sent };
-    if (today < due) return { state: "later", grad: g, due };
-    return { state: today > addMonths(g, SURVEY_OLD_MONTHS) ? "old" : "due", grad: g, due };
+    const sem = firstSurveySem(s); if (!sem) return { state: "unknown", grad: "", sends: 0 };
+    const grad = gradDate(s), sends = surveySends(s), last = sends.at(-1);
+    if (!last) { const due = semStart(sem); return { state: today < due ? "later" : today > addMonths(grad, SURVEY_OLD_MONTHS) ? "old" : "due", grad, sem, due, sends: 0 }; }
+    if (!surveyCfg().followUp) return { state: "done", grad, sem, due: "", sends: sends.length, last: last.date };
+    const due = addMonths(last.date, 12);
+    return { state: today < due ? "sent" : "followup", grad, sem, due, sends: sends.length, last: last.date };
   }
-  const surveyDueCount = () => C.students().filter((s) => s.status === "Graduated" && !s.outreachOptOut && surveyStatus(s).state === "due").length;
+  const surveyDueCounts = () => { const out = { due: 0, followup: 0 }; for (const s of C.students()) { if (s.status !== "Graduated" || s.outreachOptOut) continue; const st = surveyStatus(s).state; if (st in out) out[st]++; } return out; };
   const fmtShort = (d) => { if (!d) return ""; const x = new Date(d + "T12:00:00"); return `${x.getMonth() + 1}/${x.getDate()}`; };
   const daysTo = (a, b) => Math.round((new Date(b + "T12:00:00") - new Date(a + "T12:00:00")) / 86400000);
 
@@ -98,13 +109,14 @@
     return out.filter((x, i, a) => !(x.state === "setup" && a.some((y) => y.id === x.id && y.state !== "setup")));
   }
 
-  C.outreach = { gradDate, surveyStatus, surveyDueCount, SURVEY_MONTHS, surveyLink: () => linkValOf("alumniSurvey"), settings, termInfo, termText, knownSems, calendar, CAMPAIGNS, upcomingSems, curSem, nextSem, sessionsOf, semOrder, fmtShort };
+  C.outreach = { gradDate, gradSem, surveyStatus, surveyDueCounts, surveyCfg, surveyLink: () => linkValOf("alumniSurvey"), settings, termInfo, termText, knownSems, calendar, CAMPAIGNS, upcomingSems, curSem, nextSem, sessionsOf, semOrder, fmtShort };
 
   // ---------- dashboard panel ----------
   C.outreach.dashboardHtml = () => {
     const items = calendar().filter((x) => x.state !== "setup" || C.isAdmin());
-    const nSurvey = surveyDueCount();
-    if (nSurvey) items.push({ id: "survey", name: "Alumni survey", state: "due", href: "#/mass-email/survey", text: `Alumni survey is due for ${nSurvey} graduate${nSurvey === 1 ? "" : "s"} (${SURVEY_MONTHS} months after graduation)` });
+    const sv = surveyDueCounts();
+    if (sv.due || sv.followup) items.push({ id: "survey", name: "Alumni survey", state: "due", href: "#/mass-email/survey",
+      text: `Alumni survey due: ${[sv.due ? `${sv.due} first survey${sv.due === 1 ? "" : "s"}` : "", sv.followup ? `${sv.followup} yearly follow-up${sv.followup === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ")}` });
     if (!items.length) return "";
     const icon = { due: "📣", soon: "🗓", setup: "⚙" };
     return `<div class="panel" id="dashOutreach"><h2>Outreach calendar</h2><ul class="alert-list">${items.map((x) => `<li data-c="${x.id}" data-state="${x.state}"><span>${icon[x.state]} ${x.state === "setup" ? `<span class="fine">${esc(x.name)}: ${esc(x.text)}</span>` : x.href ? `<a href="${x.href}">${esc(x.text)}</a>` : esc(x.text)}</span>${x.state === "due" ? `<span class="chip bad">Due</span>` : x.state === "soon" ? `<span class="chip plan">Soon</span>` : ""}</li>`).join("")}</ul>
@@ -146,6 +158,10 @@
       <div class="panel"><h2>Links</h2><div class="form-grid">
         ${LINKS.map(([k, l]) => `<label>${esc(l)}<input type="url" data-link="${k}" value="${esc(linkVal(o, k))}" placeholder="https://…" ${dis}></label>`).join("")}
       </div><p class="fine muted">The alumni survey link can go in any Mass email with <code>{SurveyLink}</code>. The survey itself stays in SurveyMonkey; no CRM data is sent there.</p></div>
+      <div class="panel" id="osSurvey"><h2>Alumni survey</h2><div class="form-grid">
+        <label>First survey goes out<select id="osSvFirst" ${dis}><option value="">At the start of the next Fall or Spring semester after graduation</option><option value="summer" ${o.survey.summer ? "selected" : ""}>At the start of the next semester after graduation (Summer counts)</option></select></label>
+        <label>Follow-ups<select id="osSvFollow" ${dis}><option value="yearly">Every year, 12 months after the last survey was sent</option><option value="none" ${o.survey.followUp === false ? "selected" : ""}>None (send it once)</option></select></label>
+      </div><p class="fine muted">Semester start dates come from Term setup above. If a semester has no start date yet, the CRM uses Jan 15 (Spring), Jun 1 (Summer) or Aug 25 (Fall). Graduates who are due show on the Dashboard and in <a href="#/mass-email/survey">Mass email → Alumni survey</a>.</p></div>
       <div class="panel"><h2>Signature</h2>
         <label>Added at the end of every campaign email<textarea id="osSig" rows="5" ${dis} placeholder="Your name&#10;Title&#10;Program&#10;Phone · email">${esc(o.signature)}</textarea></label>
       </div>
@@ -193,7 +209,7 @@
         for (const [a, b] of pairs) if (val(a) && val(b) && val(a) > val(b)) return C.toast(`${sem}: ${LABEL[a]} is after ${LABEL[b].toLowerCase()}.`, true);
       }
       for (const [k] of LINKS) { const u = v.querySelector(`[data-link="${k}"]`).value.trim(); if (u && !/^https:\/\/\S+$/i.test(u)) return C.toast(`${LINKS.find((x) => x[0] === k)[1]}: links must start with https://`, true); if (u || k in LINK_DEFAULTS) links[k] = u; }
-      const value = { terms, links, signature: $("#osSig").value.replace(/\s+$/, ""), updatedAt: C.today(), updatedBy: C.state.user };
+      const value = { ...(C.state.db.outreach || {}), terms, links, signature: $("#osSig").value.replace(/\s+$/, ""), survey: { summer: $("#osSvFirst").value === "summer", followUp: $("#osSvFollow").value !== "none" }, updatedAt: C.today(), updatedBy: C.state.user };
       try {
         await C.api("meta/outreach", { method: "PUT", body: JSON.stringify({ value }) });
         if (JSON.stringify(cal) !== JSON.stringify(C.state.db.termCalendar || {})) await C.api("meta/termCalendar", { method: "PUT", body: JSON.stringify({ value: cal }) });
